@@ -223,6 +223,16 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
   errorSink=(module,error)=>databaseService.recordError(module,error);
   let receiptIssueInFlight=false;
   const receiptCancelInFlight=new Set<string>();
+  // The just-issued local receipt and its cloud row use different IDs.
+  // This session-only mapping is checked against the active business before use.
+  const issuedReceiptIds=new Map<string,{cloudId:string;businessId:string;pdfUploaded:boolean}>();
+  function issuedReceiptForCurrentBusiness(receiptId:string){
+    const issued=issuedReceiptIds.get(receiptId);
+    if(!issued)return null;
+    const status=supabaseCloud.getStatus();
+    if(!status.connected||status.businessId!==issued.businessId)throw new Error("RECEIPT_NOT_FOUND");
+    return issued;
+  }
   ipcMain.handle("app:get-about", (event) => handle(event, () => getAboutInfo(databaseService)));
   ipcMain.handle("app:open-folder", (event,input) => handle(event, async () => {
     const about=getAboutInfo(databaseService); const kind=input?.kind;
@@ -368,8 +378,12 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
       if(!cloudStatus.connected)throw new Error("CLOUD_CONNECTION_REQUIRED_FOR_RECEIPT");
       const cloudReceipt=await supabaseCloud.issueReceipt(parsed);
       const localResult=await databaseService.issueReceipt(parsed,cloudReceipt.receiptNumber);
+      if(!cloudStatus.businessId)throw new Error("CLOUD_NO_BUSINESS_MEMBERSHIP");
+      const issued={cloudId:cloudReceipt.id,businessId:cloudStatus.businessId,pdfUploaded:false};
+      issuedReceiptIds.set(localResult.receipt.id,issued);
+      if(issuedReceiptIds.size>100)issuedReceiptIds.delete(issuedReceiptIds.keys().next().value!);
       if(localResult.pdfCreated&&localResult.pdfPath){
-        try{await supabaseCloud.uploadReceiptPdf(cloudReceipt.id,cloudReceipt.receiptNumber,localResult.pdfPath)}
+        try{await supabaseCloud.uploadReceiptPdf(cloudReceipt.id,cloudReceipt.receiptNumber,localResult.pdfPath);issued.pdfUploaded=true}
         catch(error){console.warn("Cloud receipt PDF upload failed",error);return {...localResult,warningCode:error instanceof Error?error.message:"CLOUD_RECEIPT_PDF_UPLOAD_FAILED"};}
       }
       return localResult;
@@ -453,8 +467,10 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
 
   ipcMain.handle("receipts:share-email", (event,input) => handle(event, async () => {
     const receiptId=typeof input?.receiptId === "string" ? input.receiptId : "";
-    if(supabaseCloud.getStatus().connected){
-      const {receipt,filePath}=await supabaseCloud.downloadReceiptPdf(receiptId);
+    const status=supabaseCloud.getStatus();
+    const issued=status.connected?issuedReceiptForCurrentBusiness(receiptId):null;
+    if(status.connected&&(!issued||issued.pdfUploaded)){
+      const {receipt,filePath}=await supabaseCloud.downloadReceiptPdf(issued?.cloudId??receiptId);
       if(!receipt.clientEmail)throw new Error("INVALID_INPUT");
       shell.showItemInFolder(filePath); clipboard.writeText(filePath);
       const subject=`קבלה מספר ${receipt.receiptNumber} - מפתחות להצלחה`;
@@ -475,8 +491,10 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
 
   ipcMain.handle("receipts:share-whatsapp", (event,input) => handle(event, async () => {
     const receiptId=typeof input?.receiptId === "string" ? input.receiptId : "";
-    if(supabaseCloud.getStatus().connected){
-      const {receipt,filePath}=await supabaseCloud.downloadReceiptPdf(receiptId);
+    const status=supabaseCloud.getStatus();
+    const issued=status.connected?issuedReceiptForCurrentBusiness(receiptId):null;
+    if(status.connected&&(!issued||issued.pdfUploaded)){
+      const {receipt,filePath}=await supabaseCloud.downloadReceiptPdf(issued?.cloudId??receiptId);
       if(!receipt.clientPhone)throw new Error("INVALID_INPUT");
       const phone=normalizeWhatsAppPhone(receipt.clientPhone); if(!phone)throw new Error("INVALID_INPUT");
       shell.showItemInFolder(filePath); clipboard.writeText(filePath);
@@ -496,7 +514,9 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
   ipcMain.handle("receipts:open-pdf", (event,input) => handle(event, async () => {
     const receiptId=typeof input?.receiptId === "string" ? input.receiptId : "";
     const kind=input?.kind==="cancellation"?"cancellation":"original";
-    if(supabaseCloud.getStatus().connected){const url=await supabaseCloud.getReceiptPdfUrl(receiptId,kind);await openTrustedExternal(url);return true;}
+    const status=supabaseCloud.getStatus();
+    const issued=status.connected?issuedReceiptForCurrentBusiness(receiptId):null;
+    if(status.connected&&(!issued||issued.pdfUploaded)){const url=await supabaseCloud.getReceiptPdfUrl(issued?.cloudId??receiptId,kind);await openTrustedExternal(url);return true;}
     const filePath=databaseService.getReceiptPdfPath(receiptId,kind); if(!filePath)throw new Error("PDF_NOT_FOUND");
     const message=await shell.openPath(filePath); if(message)throw new Error("PDF_OPEN_FAILED"); return true;
   }, input));
