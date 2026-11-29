@@ -42,6 +42,7 @@ function setup(){
     getStatus:vi.fn(()=>status),
     issueReceipt:vi.fn(async()=>({id:"cloud-receipt",receiptNumber:42})),
     uploadReceiptPdf:vi.fn(async()=>("business-a/cloud-receipt/receipt-42.pdf")),
+    assertCurrentDeviceActive:vi.fn(async()=>{}),
     getReceiptPdfUrl:vi.fn(async()=>`${SUPABASE_URL}/storage/v1/object/sign/receipt-documents/business-a/cloud-receipt/receipt-42.pdf?token=dummy`),
     downloadReceiptPdf:vi.fn(async()=>({receipt:localResult.receipt,filePath:"C:\\synthetic\\receipt.pdf"})),
   };
@@ -77,6 +78,11 @@ describe("opening a newly issued Windows receipt",()=>{
     expect(database.getReceiptPdfPath).toHaveBeenCalledWith("local-receipt","original");
     expect(mocks.openPath).toHaveBeenCalledWith("C:\\synthetic\\receipt.pdf");
     expect(cloud.getReceiptPdfUrl).not.toHaveBeenCalled();
+    expect(cloud.assertCurrentDeviceActive).toHaveBeenCalledTimes(1);
+    cloud.assertCurrentDeviceActive.mockRejectedValueOnce(new Error("CLOUD_DEVICE_REVOKED"));
+    const revoked=await invoke("receipts:open-pdf",{receiptId:"local-receipt"});
+    expect(revoked.success).toBe(false);
+    expect(mocks.openPath).toHaveBeenCalledTimes(1);
     status.businessId="business-b";
     const blocked=await invoke("receipts:open-pdf",{receiptId:"local-receipt"});
     expect(blocked.success).toBe(false);
