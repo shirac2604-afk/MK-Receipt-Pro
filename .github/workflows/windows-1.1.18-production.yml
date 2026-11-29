@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   production-windows-upgrade:
@@ -44,23 +45,25 @@ jobs:
           npm run test:pdf-smoke
       - name: Build production upgrade
         run: npm run release:production:win
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: 5c0f5946aa6456d035d50831e590468984fa3aa6
-          path: previous-version
+      - name: Download verified Windows 1.1.17 installer artifact
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 45789533161 --repo shirac2604-afk/MK-Receipt-Pro --name MK-Receipt-Pro-Windows-1.1.17-Upgrade --dir previous-installer
+          if ($LASTEXITCODE -ne 0) { throw "Previous installer download failed" }
+          $prior = Join-Path $env:GITHUB_WORKSPACE "previous-installer/Maptehot-LaHatzlaha-1.1.17-Setup.exe"
+          $sumFile = Join-Path $env:GITHUB_WORKSPACE "previous-installer/SHA256SUMS.txt"
+          if (!(Test-Path -LiteralPath $prior) -or !(Test-Path -LiteralPath $sumFile)) { throw "Previous installer or checksum missing" }
+          $expected = (Get-Content -LiteralPath $sumFile -Raw).Trim().Split(" ",[System.StringSplitOptions]::RemoveEmptyEntries)[0]
+          $actual = (Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) { throw "Previous installer checksum mismatch" }
       - name: Check installation over 1.1.17 with isolated data
         shell: pwsh
         working-directory: ${{ github.workspace }}
         run: |
-          Copy-Item previous-version/apps/windows/apps/desktop/electron/main/SupabaseCloudConfig.production.ts previous-version/apps/windows/apps/desktop/electron/main/SupabaseCloudConfig.ts -Force
-          Push-Location previous-version/apps/windows
-          try {
-            npm ci --ignore-scripts --no-audit --no-fund
-            npm run release:production:win
-          } finally {
-            Pop-Location
-          }
-          $previous = Join-Path $env:GITHUB_WORKSPACE "previous-version/apps/windows/release/Maptehot-LaHatzlaha-1.1.17-Setup.exe"
+          $previous = Join-Path $env:GITHUB_WORKSPACE "previous-installer/Maptehot-LaHatzlaha-1.1.17-Setup.exe"
           $current = Join-Path $env:GITHUB_WORKSPACE "apps/windows/release/Maptehot-LaHatzlaha-1.1.18-Setup.exe"
           if (!(Test-Path -LiteralPath $previous) -or !(Test-Path -LiteralPath $current)) { throw "Installer missing" }
           $installDir = Join-Path $env:RUNNER_TEMP "MK-Receipt-Upgrade-Test"
