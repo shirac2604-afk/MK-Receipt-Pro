@@ -478,6 +478,7 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
       await openTrustedExternal(`mailto:${encodeURIComponent(receipt.clientEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
       return true;
     }
+    if(status.connected&&issued)await supabaseCloud.assertCurrentDeviceActive();
     const receipt=databaseService.getReceiptById(receiptId);
     if(!receipt||!receipt.clientEmail)throw new Error("INVALID_INPUT");
     const filePath=databaseService.getReceiptPdfPath(receiptId,"original");
@@ -501,6 +502,7 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
       const text=[`שלום ${receipt.clientName},`,`הופקה עבורך קבלה מספר ${receipt.receiptNumber}.`,`קובץ ה-PDF סומן בתיקייה וניתן לצרף אותו לשיחה.`].join("\n");
       await openTrustedExternal(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`); return true;
     }
+    if(status.connected&&issued)await supabaseCloud.assertCurrentDeviceActive();
     const receipt=databaseService.getReceiptById(receiptId);
     if(!receipt||!receipt.clientPhone)throw new Error("INVALID_INPUT");
     const phone=normalizeWhatsAppPhone(receipt.clientPhone); if(!phone)throw new Error("INVALID_INPUT");
@@ -517,6 +519,7 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
     const status=supabaseCloud.getStatus();
     const issued=status.connected?issuedReceiptForCurrentBusiness(receiptId):null;
     if(status.connected&&(!issued||issued.pdfUploaded)){const url=await supabaseCloud.getReceiptPdfUrl(issued?.cloudId??receiptId,kind);await openTrustedExternal(url);return true;}
+    if(status.connected&&issued)await supabaseCloud.assertCurrentDeviceActive();
     const filePath=databaseService.getReceiptPdfPath(receiptId,kind); if(!filePath)throw new Error("PDF_NOT_FOUND");
     const message=await shell.openPath(filePath); if(message)throw new Error("PDF_OPEN_FAILED"); return true;
   }, input));
