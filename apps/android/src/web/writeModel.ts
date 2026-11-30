@@ -1,0 +1,41 @@
+import {supabase} from "../lib/supabase";
+import {validDate,validEmail,validPhone} from "../securityValidation";
+import {listMyBusinesses} from "./readModel";
+
+// Browser writes use the user's Supabase session and the same business RLS as native apps.
+// Check fresh membership before each operation; RLS is still the final authority.
+export async function assertBusinessAccess(businessId:string){
+  if(!businessId||(await listMyBusinesses()).every(b=>b.id!==businessId))throw new Error("BUSINESS_ACCESS_DENIED");
+}
+
+export function parsePositiveAgorot(value:string){
+  if(!/^\d{1,10}(?:[.,]\d{1,2})?$/.test(value.trim()))throw new Error("INVALID_AMOUNT");
+  const agorot=Math.round(Number(value.replace(",","."))*100);
+  if(!Number.isSafeInteger(agorot)||agorot<=0||agorot>100_000_000)throw new Error("INVALID_AMOUNT");
+  return agorot;
+}
+
+export async function addWebCustomer(businessId:string,input:{name:string;phone:string;email:string}){
+  const name=input.name.trim(),phone=input.phone.trim(),email=input.email.trim().toLowerCase();
+  if(name.length<2||name.length>160||!validPhone(phone)||!validEmail(email))throw new Error("INVALID_INPUT");
+  await assertBusinessAccess(businessId);
+  const {error}=await supabase.from("customers").insert({business_id:businessId,display_name:name,phone:phone||null,email:email||null});
+  if(error)throw new Error("SAVE_FAILED");
+}
+
+export async function addWebExpense(businessId:string,input:{date:string;supplier:string;amount:string;category:string;notes:string}){
+  const supplier=input.supplier.trim(),category=input.category.trim(),notes=input.notes.trim();
+  if(!validDate(input.date)||supplier.length<1||supplier.length>160||category.length<1||category.length>80||notes.length>2000)throw new Error("INVALID_INPUT");
+  const amount=parsePositiveAgorot(input.amount);
+  await assertBusinessAccess(businessId);
+  const {error}=await supabase.from("expenses").insert({business_id:businessId,expense_date:input.date,supplier_name:supplier,amount_agorot:amount,category,notes:notes||null});
+  if(error)throw new Error("SAVE_FAILED");
+}
+
+export async function setWebAttendance(businessId:string,participantId:string,lessonId:string,attendance:"scheduled"|"attended"){
+  await assertBusinessAccess(businessId);
+  // Preserve payment status and paid_at; changing attendance is not a payment transaction.
+  const {data,error}=await supabase.from("lesson_participants").update({attendance_status:attendance,updated_at:new Date().toISOString()})
+    .eq("business_id",businessId).eq("lesson_id",lessonId).eq("id",participantId).select("id").maybeSingle();
+  if(error||!data)throw new Error("SAVE_FAILED");
+}
