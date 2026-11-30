@@ -61,6 +61,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .attachment-picker{display:inline-block;color:#0b2b5b;text-decoration:underline;font-size:14px;font-weight:800;cursor:pointer;padding:7px 0}
 .attachment-picker input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 .attachment-picker:focus-within{outline:3px solid #2878d4;outline-offset:2px}
+.privacy-toggle{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:700;line-height:1.5}
+.privacy-toggle input{width:20px;height:20px;flex:0 0 auto}
 .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .actions button,.editor>button{min-height:42px;border:1px solid #c9ddf6;border-radius:12px;background:#fff;color:#0b2b5b;padding:8px 12px;font-weight:700}
 .actions button.primary-button,.editor>button.primary-button{background:#0b2b5b;color:#fff;border-color:#0b2b5b}

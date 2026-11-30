@@ -4,6 +4,7 @@ import {belongsToBusiness,calculateYearSummary} from "../src/web/accessPolicy.ts
 import {annualReport,csvCell,periodReport} from "../src/web/reports.ts";
 import {validateDecodedImage} from "../src/security/SafeImage.ts";
 import {BACKUP_TABLES,inspectBackupJson,makeBackup} from "../src/web/backupFormat.ts";
+import {buildLessonCalendarIcs} from "../src/web/calendarIcs.ts";
 
 test("a receipt PDF cannot be opened from another business or a traversed path",()=>{
   const businessId="a1383149-793c-4eab-a540-176c0549b79b";
@@ -63,4 +64,19 @@ test("a business backup can be inspected without importing and rejects tenant-mi
  assert.throws(()=>inspectBackupJson(JSON.stringify(backup),"different-business"),/DIFFERENT_BUSINESS/);
  backup.data.customers.push({id:"c2",business_id:"different-business"});
  assert.throws(()=>inspectBackupJson(JSON.stringify(backup),businessId),/BACKUP_TENANT_MISMATCH/);
+});
+
+test("calendar export deduplicates group lessons, protects student names by default and escapes injected lines",()=>{
+ const business="e0f04ecf-820a-4ffc-bf09-4bb0043e8486",lesson="ee671183-d890-4be6-89bb-1d1f496b04ca";
+ const base={lessonId:lesson,participantId:"b830f3a4-929e-4c39-a4f2-8c58676b2b05",studentName:"תלמיד א",title:"עברית,\nBEGIN:VTODO",startsAt:"2026-12-01T14:00:00Z",endsAt:"2026-12-01T15:00:00Z",kind:"group",attendance:"scheduled"};
+ const group=[base,{...base,participantId:"7f3e35bb-c5b0-432f-92f2-5fe9218f564c",studentName:"תלמיד ב"}];
+ const {content,count}=buildLessonCalendarIcs(business,group,new Date("2026-11-30T12:00:00Z"));
+ assert.equal(count,1);
+ assert.equal((content.match(/BEGIN:VEVENT/g)||[]).length,1);
+ assert.match(content,/DTSTART:20261201T140000Z/);
+ assert.match(content,/TRIGGER:-PT1H/);
+ assert.doesNotMatch(content,/תלמיד א|תלמיד ב|VTODO/);
+ const named=buildLessonCalendarIcs(business,[{...base,kind:"individual"}],new Date("2026-11-30T12:00:00Z"),true).content;
+ assert.match(named.replaceAll("\r\n ",""),/SUMMARY:עברית\\,\\nBEGIN:VTODO · תלמיד א/);
+ for(const line of named.split("\r\n").filter(Boolean))assert.ok(Buffer.byteLength(line,"utf8")<=75);
 });
