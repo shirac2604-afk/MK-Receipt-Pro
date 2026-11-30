@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {belongsToBusiness,calculateYearSummary} from "../src/web/accessPolicy.ts";
 import {annualReport,csvCell,periodReport} from "../src/web/reports.ts";
+import {validateDecodedImage} from "../src/security/SafeImage.ts";
 
 test("a receipt PDF cannot be opened from another business or a traversed path",()=>{
   const businessId="a1383149-793c-4eab-a540-176c0549b79b";
@@ -40,4 +41,12 @@ test("spreadsheet injection is escaped before user content is exported",()=>{
   assert.equal(csvCell(unsafe).startsWith('"\''),true,unsafe);
  }
  assert.equal(csvCell('a"b'),'"a""b"');
+});
+
+test("expense images reject mismatched bytes and oversized uploads before reaching storage",()=>{
+  const validPng=new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+  assert.equal(validateDecodedImage(validPng.buffer,"image/png",9*1024*1024).byteLength,8);
+  assert.throws(()=>validateDecodedImage(validPng.buffer,"image/jpeg",9*1024*1024),/IMAGE_CONTENT_MISMATCH/);
+  assert.throws(()=>validateDecodedImage(validPng.buffer,"image/png",7),/IMAGE_TOO_LARGE/);
+  assert.throws(()=>validateDecodedImage(validPng.buffer,"image/svg+xml",9*1024*1024),/UNSUPPORTED_IMAGE_TYPE/);
 });

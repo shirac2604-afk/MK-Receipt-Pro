@@ -1,5 +1,6 @@
 import {supabase} from "../lib/supabase";
 import {validDate,validEmail,validPhone} from "../securityValidation";
+import {validateDecodedImage} from "../security/SafeImage";
 import {listMyBusinesses} from "./readModel";
 
 // Browser writes use the user's Supabase session and the same business RLS as native apps.
@@ -14,13 +15,40 @@ export function parsePositiveAgorot(value:string){
   if(!Number.isSafeInteger(agorot)||agorot<=0||agorot>100_000_000)throw new Error("INVALID_AMOUNT");
   return agorot;
 }
+export function parseNonnegativeAgorot(value:string){
+ if(value.trim()==="0"||/^0[.,]0{1,2}$/.test(value.trim()))return 0;
+ return parsePositiveAgorot(value);
+}
 
-export async function addWebCustomer(businessId:string,input:{name:string;phone:string;email:string}){
+function customerFields(input:{name:string;phone:string;email:string}){
   const name=input.name.trim(),phone=input.phone.trim(),email=input.email.trim().toLowerCase();
   if(name.length<2||name.length>160||!validPhone(phone)||!validEmail(email))throw new Error("INVALID_INPUT");
+  return {display_name:name,phone:phone||null,email:email||null};
+}
+
+export async function addWebCustomer(businessId:string,input:{name:string;phone:string;email:string}){
+  const fields=customerFields(input);
   await assertBusinessAccess(businessId);
-  const {error}=await supabase.from("customers").insert({business_id:businessId,display_name:name,phone:phone||null,email:email||null});
+  const {error}=await supabase.from("customers").insert({business_id:businessId,...fields});
   if(error)throw new Error("SAVE_FAILED");
+}
+
+export async function editWebCustomer(businessId:string,id:string,input:{name:string;phone:string;email:string}){
+  const fields=customerFields(input);
+  await assertBusinessAccess(businessId);
+  const {data,error}=await supabase.from("customers")
+    .update({...fields,updated_at:new Date().toISOString()})
+    .eq("business_id",businessId).eq("id",id).eq("is_archived",false).select("id").maybeSingle();
+  if(error||!data)throw new Error("SAVE_FAILED");
+}
+
+export async function archiveWebCustomer(businessId:string,id:string){
+  await assertBusinessAccess(businessId);
+  // Archive only. Existing receipts and their original customer names remain untouched.
+  const {data,error}=await supabase.from("customers")
+    .update({is_archived:true,updated_at:new Date().toISOString()})
+    .eq("business_id",businessId).eq("id",id).eq("is_archived",false).select("id").maybeSingle();
+  if(error||!data)throw new Error("SAVE_FAILED");
 }
 
 export async function addWebExpense(businessId:string,input:{date:string;supplier:string;amount:string;category:string;notes:string}){
@@ -30,6 +58,28 @@ export async function addWebExpense(businessId:string,input:{date:string;supplie
   await assertBusinessAccess(businessId);
   const {error}=await supabase.from("expenses").insert({business_id:businessId,expense_date:input.date,supplier_name:supplier,amount_agorot:amount,category,notes:notes||null});
   if(error)throw new Error("SAVE_FAILED");
+}
+
+export async function attachWebExpenseImage(businessId:string,expenseId:string,file:File){
+  if(file.name.length>180||!file.name)throw new Error("ATTACHMENT_INVALID");
+  if(file.size<=0||file.size>9*1024*1024)throw new Error("IMAGE_TOO_LARGE");
+  // The native app uses the same allowed formats, magic-byte check and 9 MB limit.
+  const buffer=validateDecodedImage(await file.arrayBuffer(),file.type,9*1024*1024);
+  const ext=({"image/jpeg":"jpg","image/png":"png","image/webp":"webp"} as Record<string,string>)[file.type];
+  await assertBusinessAccess(businessId);
+  const {data:expense,error:lookupError}=await supabase.from("expenses")
+    .select("id,attachment_storage_key").eq("business_id",businessId).eq("id",expenseId).maybeSingle();
+  if(lookupError||!expense||expense.attachment_storage_key)throw new Error("ATTACHMENT_UNAVAILABLE");
+  const key=`${businessId}/${expenseId}/${crypto.randomUUID()}.${ext}`;
+  const {error:uploadError}=await supabase.storage.from("expense-attachments").upload(key,buffer,{contentType:file.type,upsert:false,cacheControl:"3600"});
+  if(uploadError)throw new Error("ATTACHMENT_UPLOAD_FAILED");
+  const {data:updated,error:updateError}=await supabase.from("expenses")
+    .update({attachment_storage_key:key,attachment_original_name:file.name,updated_at:new Date().toISOString()})
+    .eq("business_id",businessId).eq("id",expenseId).is("attachment_storage_key",null).select("id").maybeSingle();
+  if(updateError||!updated){
+    await supabase.storage.from("expense-attachments").remove([key]);
+    throw new Error("ATTACHMENT_SAVE_FAILED");
+  }
 }
 
 export async function setWebAttendance(businessId:string,participantId:string,lessonId:string,attendance:"scheduled"|"attended"){
