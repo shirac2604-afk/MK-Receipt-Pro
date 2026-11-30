@@ -6,6 +6,7 @@ import {createCloudGroupLessonSeries,createCloudLessonSeries,listCloudLessonCale
 import {assertBusinessAccess,addWebCustomer,addWebExpense,editWebCustomer,parseNonnegativeAgorot,parsePositiveAgorot,setWebAttendance} from "./writeModel";
 import {annualReport,downloadCsv,periodReport} from "./reports";
 import {downloadBusinessBackup,inspectBusinessBackupFile} from "./backup.web";
+import {downloadLessonCalendarIcs} from "./calendarIcs";
 import type {BusinessSnapshot,WebCustomer} from "./readModel";
 
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
@@ -104,6 +105,7 @@ export function CalendarPanel({businessId}:{businessId:string}){
  const[items,setItems]=useState<CloudLessonItem[]>([]),[from,setFrom]=useState(today()),[name,setName]=useState(""),[studentId,setStudentId]=useState(""),[students,setStudents]=useState<CloudStudent[]>([]),[groups,setGroups]=useState<CloudStudentGroup[]>([]);
  const[groupId,setGroupId]=useState(""),[kind,setKind]=useState<"individual"|"group">("individual"),[repeat,setRepeat]=useState<"once"|"weekly"|"biweekly">("once"),[endDate,setEndDate]=useState("");
  const[startsOn,setStartsOn]=useState(today()),[time,setTime]=useState("16:30"),[price,setPrice]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[ok,setOk]=useState("");
+ const[includeNames,setIncludeNames]=useState(false),[calendarMessage,setCalendarMessage]=useState("");
  const load=useCallback(async()=>{await assertBusinessAccess(businessId);const start=new Date(`${from}T00:00:00`);const end=new Date(start);end.setDate(end.getDate()+35);
   const [calendar,people,cloudGroups]=await Promise.all([listCloudLessonCalendar(businessId,start.toISOString(),end.toISOString()),listCloudStudents(businessId),listCloudStudentGroups(businessId)]);setItems(calendar);setStudents(people);setGroups(cloudGroups)
  },[businessId,from]);
@@ -125,7 +127,17 @@ export function CalendarPanel({businessId}:{businessId:string}){
   setBusy(true);setError("");try{await assertBusinessAccess(businessId);await saveCloudLessonNotes(businessId,item.lessonId,summary,item.homework??"");await load()}
   catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
- return <><div className="editor"><h3>יומן שיעורים</h3>{field("הצגת שיעורים מתאריך",<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/>)}<p>השיעורים מוצגים לטווח של 35 ימים.</p></div>
+ async function exportCalendar(){setError("");setCalendarMessage("");setBusy(true);
+  try{await assertBusinessAccess(businessId);const start=new Date(`${from}T00:00:00`),end=new Date(start);end.setDate(end.getDate()+35);
+   const fresh=await listCloudLessonCalendar(businessId,start.toISOString(),end.toISOString());
+   const count=downloadLessonCalendarIcs(businessId,fresh,includeNames);setCalendarMessage(`נשמר קובץ עם ${count} שיעורים. כדי לקבל תזכורת כשהאתר סגור, יש לייבא אותו ליומן ולהפעיל התראות במכשיר.`)}
+  catch(e){setError(e instanceof Error&&e.message==="CALENDAR_EMPTY"?"אין שיעורים עתידיים בטווח המוצג לייצוא.":"לא הצלחנו לייצא את היומן. בדקי את ההרשאה ונסי שוב.")}
+  finally{setBusy(false)}
+ }
+ return <><div className="editor"><h3>יומן שיעורים</h3>{field("הצגת שיעורים מתאריך",<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/>)}<p>השיעורים מוצגים לטווח של 35 ימים.</p>
+  <label className="privacy-toggle"><input type="checkbox" checked={includeNames} onChange={e=>setIncludeNames(e.target.checked)}/>לכלול שמות ותיאורים בקובץ היומן</label>
+  <p className="small-note">ברירת המחדל היא כותרות כלליות ללא שמות תלמידים. הקובץ כולל שיעורים עתידיים בטווח המוצג ותזכורת שעה לפני כל שיעור. זהו ייצוא חד פעמי; אחרי שינוי ביומן יש לייצא ולייבא מחדש.</p>
+  <button disabled={busy||!items.length} onClick={()=>void exportCalendar()}>הורדת קובץ ליומן (.ics)</button>{calendarMessage?<p role="status">{calendarMessage}</p>:null}</div>
   <form className="editor" onSubmit={e=>void save(e)}><h3>קביעת שיעור</h3>
    {field("סוג שיעור",<select value={kind} onChange={e=>setKind(e.target.value as typeof kind)}><option value="individual">פרטני</option><option value="group">קבוצתי</option></select>)}
    {kind==="individual"?field("תלמיד",<select required value={studentId} onChange={e=>setStudentId(e.target.value)}><option value="">בחרי תלמיד</option>{students.map(student=><option key={student.id} value={student.id}>{student.displayName}</option>)}</select>):field("קבוצה",<select required value={groupId} onChange={e=>setGroupId(e.target.value)}><option value="">בחרי קבוצה</option>{groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}</select>)}
