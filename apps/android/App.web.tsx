@@ -1,7 +1,8 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "./src/lib/supabase";
-import {getReceiptPdfUrl,listMyBusinesses,readBusinessSnapshot,type BusinessSnapshot,type WebBusiness,type WebReceipt} from "./src/web/readModel";
+import {getExpenseAttachmentUrl,getReceiptPdfUrl,listMyBusinesses,readBusinessSnapshot,type BusinessSnapshot,type WebBusiness,type WebCustomer,type WebExpense,type WebReceipt} from "./src/web/readModel";
+import {archiveWebCustomer,attachWebExpenseImage} from "./src/web/writeModel";
 import {calculateYearSummary} from "./src/web/accessPolicy";
 import {CalendarPanel,CustomerForm,ExpenseForm,ReportsPanel,StudentPanel} from "./src/web/WebTools";
 import "./src/web/mobile.css";
@@ -47,6 +48,8 @@ export default function App(){
  const[data,setData]=useState<BusinessSnapshot>(empty);const[loading,setLoading]=useState(false);
  const[snapshotBusiness,setSnapshotBusiness]=useState("");const requestId=useRef(0);
  const[error,setError]=useState("");const[pdfError,setPdfError]=useState("");
+ const[editingCustomer,setEditingCustomer]=useState<WebCustomer|null>(null);
+ const[attachmentBusy,setAttachmentBusy]=useState("");
  useEffect(()=>{
   let active=true;
   async function verify(){const {data:{user:verified}}=await supabase.auth.getUser();if(active){setUser(verified);setAuthLoading(false)}}
@@ -56,7 +59,7 @@ export default function App(){
  },[]);
  useEffect(()=>{
   let active=true;
-  ++requestId.current;setBusinesses([]);setBusinessId("");setData(empty);setSnapshotBusiness("");setError("");
+  ++requestId.current;setBusinesses([]);setBusinessId("");setData(empty);setSnapshotBusiness("");setEditingCustomer(null);setError("");
   if(user)void listMyBusinesses().then(items=>{
     if(active){setBusinesses(items);setBusinessId(items[0]?.id??"");}
   }).catch(()=>{if(active)setError("לא ניתן לבדוק הרשאות לעסק. נסי שוב מאוחר יותר.")});
@@ -73,7 +76,7 @@ export default function App(){
  useEffect(()=>{
   let active=true;
   const request=++requestId.current;
-  setData(empty);setSnapshotBusiness("");setError("");
+  setData(empty);setSnapshotBusiness("");setEditingCustomer(null);setError("");
   if(businessId){setLoading(true);void readBusinessSnapshot(businessId)
     .then(snapshot=>{if(active&&request===requestId.current){setData(snapshot);setSnapshotBusiness(businessId)}})
     .catch(e=>{if(active&&request===requestId.current){setError(message(e));setData(empty)}})
@@ -92,6 +95,23 @@ export default function App(){
    // Navigate in this tab: Safari blocks asynchronous popups after a network request.
    window.location.assign(url);
   }catch(e){setPdfError(message(e))}
+ }
+ async function openAttachment(expense:WebExpense){
+  setPdfError("");
+  try{window.location.assign(await getExpenseAttachmentUrl(businessId,expense))}
+  catch{setPdfError("לא הצלחנו לפתוח את האסמכתה. בדקי שהקובץ זמין ונסי שוב.")}
+ }
+ async function attachImage(expense:WebExpense,file:File){
+  setAttachmentBusy(expense.id);setError("");
+  try{await attachWebExpenseImage(businessId,expense.id,file);await refresh()}
+  catch{setError("לא הצלחנו לצרף את התמונה. ההוצאה הקיימת לא נמחקה. בחרי תמונת JPG, PNG או WebP עד 9MB.")}
+  finally{setAttachmentBusy("")}
+ }
+ async function archiveCustomer(customer:WebCustomer){
+  if(!window.confirm(`להעביר את ${customer.display_name} לארכיון? קבלות קיימות לא ישתנו.`))return;
+  setError("");
+  try{await archiveWebCustomer(businessId,customer.id);if(editingCustomer?.id===customer.id)setEditingCustomer(null);await refresh()}
+  catch{setError("לא הצלחנו להעביר את הלקוח לארכיון. נסי שוב.")}
  }
  if(authLoading)return <main className="web-loading" dir="rtl">בודקים את החיבור המאובטח…</main>;
  if(!user)return <SignIn/>;
@@ -125,9 +145,9 @@ export default function App(){
    {(["receipts","expenses","customers"] as Page[]).includes(page)?<div className="search-box"><label htmlFor="search">חיפוש</label><input id="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="חיפוש ברשימה"/></div>:null}
    {page==="receipts"?<section className="section" aria-label="קבלות">{receipts.map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}{!receipts.length?<p className="empty">לא נמצאו קבלות.</p>:null}</section>:null}
    {page==="expenses"&&businessId?<ExpenseForm key={businessId} businessId={businessId} onSaved={refresh}/>:null}
-   {page==="expenses"?<section className="section" aria-label="הוצאות">{expenses.map(row=><article className="list-card" key={row.id}><div><strong>{row.supplier_name}</strong><p>{row.category} · {date(row.expense_date)}</p></div><b>{money(row.amount_agorot)}</b></article>)}{!expenses.length?<p className="empty">לא נמצאו הוצאות.</p>:null}</section>:null}
-   {page==="customers"&&businessId?<CustomerForm key={businessId} businessId={businessId} onSaved={refresh}/>:null}
-   {page==="customers"?<section className="section" aria-label="לקוחות">{customers.map(row=><article className="list-card" key={row.id}><div><strong>{row.display_name}</strong>{row.phone?<p>{row.phone}</p>:null}{row.email?<p>{row.email}</p>:null}</div></article>)}{!customers.length?<p className="empty">לא נמצאו לקוחות.</p>:null}</section>:null}
+   {page==="expenses"?<section className="section" aria-label="הוצאות">{expenses.map(row=><article className="list-card" key={row.id}><div><strong>{row.supplier_name}</strong><p>{row.category} · {date(row.expense_date)}</p><div className="actions">{row.attachment_storage_key?<button className="link-button" onClick={()=>void openAttachment(row)}>פתיחת אסמכתה</button>:<label className="attachment-picker">{attachmentBusy===row.id?"מצרפת…":"צירוף צילום"}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={!!attachmentBusy} onChange={e=>{const file=e.target.files?.[0];if(file)void attachImage(row,file);e.currentTarget.value=""}}/></label>}</div></div><b>{money(row.amount_agorot)}</b></article>)}{!expenses.length?<p className="empty">לא נמצאו הוצאות.</p>:null}</section>:null}
+   {page==="customers"&&businessId?<CustomerForm key={`${businessId}-${editingCustomer?.id??"new"}`} businessId={businessId} customer={editingCustomer} onSaved={refresh} onCancel={()=>setEditingCustomer(null)}/>:null}
+   {page==="customers"?<section className="section" aria-label="לקוחות">{customers.map(row=><article className="list-card" key={row.id}><div><strong>{row.display_name}</strong>{row.phone?<p>{row.phone}</p>:null}{row.email?<p>{row.email}</p>:null}</div><div className="actions"><button className="link-button" onClick={()=>{setEditingCustomer(row);window.scrollTo({top:0,behavior:"smooth"})}}>עריכה</button><button className="link-button" onClick={()=>void archiveCustomer(row)}>ארכיון</button></div></article>)}{!customers.length?<p className="empty">לא נמצאו לקוחות.</p>:null}</section>:null}
    {page==="students"&&businessId?<StudentPanel key={businessId} businessId={businessId}/>:null}
    {page==="calendar"&&businessId?<CalendarPanel key={businessId} businessId={businessId}/>:null}
    {page==="reports"&&businessId?<ReportsPanel businessId={businessId} data={visibleData} loading={loading||snapshotBusiness!==businessId}/>:null}

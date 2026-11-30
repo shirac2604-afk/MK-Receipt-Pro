@@ -1,30 +1,31 @@
 import React,{useCallback,useEffect,useState} from "react";
 import {validDate} from "../securityValidation";
 import {archiveCloudStudent,listCloudStudents,saveCloudStudent,type CloudStudent} from "../data/supabase/StudentCloudRepository";
-import {listCloudStudentGroups,saveCloudStudentGroup,type CloudStudentGroup} from "../data/supabase/GroupCloudRepository";
-import {createCloudLessonSeries,listCloudLessonCalendar,saveCloudLessonNotes,type CloudLessonItem} from "../data/supabase/LessonCloudRepository";
-import {assertBusinessAccess,addWebCustomer,addWebExpense,parsePositiveAgorot,setWebAttendance} from "./writeModel";
+import {archiveCloudStudentGroup,listCloudStudentGroups,saveCloudStudentGroup,type CloudStudentGroup} from "../data/supabase/GroupCloudRepository";
+import {createCloudGroupLessonSeries,createCloudLessonSeries,listCloudLessonCalendar,saveCloudLessonNotes,type CloudLessonItem} from "../data/supabase/LessonCloudRepository";
+import {assertBusinessAccess,addWebCustomer,addWebExpense,editWebCustomer,parseNonnegativeAgorot,parsePositiveAgorot,setWebAttendance} from "./writeModel";
 import {annualReport,downloadCsv,periodReport} from "./reports";
-import type {BusinessSnapshot} from "./readModel";
+import type {BusinessSnapshot,WebCustomer} from "./readModel";
 
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const money=(agorot:number)=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS"}).format(agorot/100);
 const errorText=(error:unknown)=>error instanceof Error&&error.message==="BUSINESS_ACCESS_DENIED"?"אין הרשאה לעסק הזה. יש להיכנס מחדש.":"לא הצלחנו לשמור. בדקי את הנתונים ונסי שוב.";
 const field=(label:string,element:React.ReactNode)=><label className="field"><span>{label}</span>{element}</label>;
 
-export function CustomerForm({businessId,onSaved}:{businessId:string;onSaved:()=>Promise<void>}){
- const[name,setName]=useState(""),[phone,setPhone]=useState(""),[email,setEmail]=useState("");
+export function CustomerForm({businessId,customer,onSaved,onCancel}:{businessId:string;customer:WebCustomer|null;onSaved:()=>Promise<void>;onCancel:()=>void}){
+ const[name,setName]=useState(customer?.display_name??""),[phone,setPhone]=useState(customer?.phone??""),[email,setEmail]=useState(customer?.email??"");
  const[busy,setBusy]=useState(false),[error,setError]=useState(""),[ok,setOk]=useState("");
  async function save(event:React.FormEvent){event.preventDefault();setBusy(true);setError("");setOk("");
-  try{await addWebCustomer(businessId,{name,phone,email});setName("");setPhone("");setEmail("");await onSaved();setOk("הלקוח נשמר בהצלחה.")}
+  try{if(customer)await editWebCustomer(businessId,customer.id,{name,phone,email});else await addWebCustomer(businessId,{name,phone,email});
+   await onSaved();if(customer)onCancel();else{setName("");setPhone("");setEmail("");setOk("הלקוח נשמר בהצלחה.")}}
   catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
- return <form className="editor" onSubmit={e=>void save(e)}><h3>לקוח חדש</h3>
+ return <form className="editor" onSubmit={e=>void save(e)}><h3>{customer?"עריכת לקוח":"לקוח חדש"}</h3>
   {field("שם",<input required maxLength={160} value={name} onChange={e=>setName(e.target.value)}/>)}
   {field("טלפון",<input type="tel" maxLength={20} value={phone} onChange={e=>setPhone(e.target.value)}/>)}
   {field("אימייל",<input type="email" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)}/>)}
   {error?<p className="alert" role="alert">{error}</p>:null}{ok?<p role="status">{ok}</p>:null}
-  <button className="primary-button" disabled={busy||!businessId}>{busy?"שומרת…":"שמירת לקוח"}</button></form>;
+  <div className="actions"><button className="primary-button" disabled={busy||!businessId}>{busy?"שומרת…":"שמירת לקוח"}</button>{customer?<button type="button" onClick={onCancel}>ביטול עריכה</button>:null}</div></form>;
 }
 
 export function ExpenseForm({businessId,onSaved}:{businessId:string;onSaved:()=>Promise<void>}){
@@ -40,7 +41,7 @@ export function ExpenseForm({businessId,onSaved}:{businessId:string;onSaved:()=>
   {field("סכום בש״ח",<input type="text" inputMode="decimal" required placeholder="120.00" value={amount} onChange={e=>setAmount(e.target.value)}/>)}
   {field("קטגוריה",<input required maxLength={80} value={category} onChange={e=>setCategory(e.target.value)}/>)}
   {field("הערות",<textarea maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)}/>)}
-  <p className="small-note">צירוף תמונה להוצאה יתווסף בהמשך. שמירת הוצאה אינה יוצרת קבלה.</p>
+  <p className="small-note">אפשר לצרף צילום להוצאה לאחר שמירתה. שמירת הוצאה אינה יוצרת קבלה.</p>
   {error?<p className="alert" role="alert">{error}</p>:null}{ok?<p role="status">{ok}</p>:null}
   <button className="primary-button" disabled={busy||!businessId}>{busy?"שומרת…":"שמירת הוצאה"}</button></form>;
 }
@@ -53,7 +54,7 @@ export function StudentPanel({businessId}:{businessId:string}){
  function clear(){setEditing(null);setName("");setGrade("");setPhone("");setGuardian("");setPrice("")}
  async function save(event:React.FormEvent){event.preventDefault();setBusy(true);setError("");setOk("");
   try{await assertBusinessAccess(businessId);const previous=students.find(s=>s.id===editing);
-   await saveCloudStudent(businessId,{id:editing??undefined,displayName:name,schoolGrade:grade,phone,guardianName:guardian,defaultPriceAgorot:price?parsePositiveAgorot(price):0,
+   await saveCloudStudent(businessId,{id:editing??undefined,displayName:name,schoolGrade:grade,phone,guardianName:guardian,defaultPriceAgorot:price?parseNonnegativeAgorot(price):0,
     email:previous?.email??"",schoolName:previous?.schoolName??"",focusNotes:previous?.focusNotes??"",reminderEnabled:previous?.reminderEnabled??false,
     guardianRelationship:previous?.primaryGuardian?.relationship??"",guardianPhone:previous?.primaryGuardian?.phone??"",guardianEmail:previous?.primaryGuardian?.email??"",guardianReceivesReminders:previous?.primaryGuardian?.receivesReminders??false});
    clear();await load();setOk("פרטי התלמיד נשמרו.")}
@@ -77,31 +78,42 @@ export function StudentPanel({businessId}:{businessId:string}){
 
 function GroupPanel({businessId,students}:{businessId:string;students:CloudStudent[]}){
  const[groups,setGroups]=useState<CloudStudentGroup[]>([]),[name,setName]=useState(""),[members,setMembers]=useState<string[]>([]);
+ const[editing,setEditing]=useState<string|null>(null);
  const[busy,setBusy]=useState(false),[error,setError]=useState(""),[ok,setOk]=useState("");
  const load=useCallback(async()=>{await assertBusinessAccess(businessId);setGroups(await listCloudStudentGroups(businessId))},[businessId]);
  useEffect(()=>{void load().catch(()=>setError("לא הצלחנו לטעון את הקבוצות."))},[load]);
  async function save(event:React.FormEvent){event.preventDefault();setBusy(true);setError("");setOk("");
-  try{await assertBusinessAccess(businessId);await saveCloudStudentGroup(businessId,{name,studentIds:members});setName("");setMembers([]);await load();setOk("הקבוצה נשמרה.")}
+  try{await assertBusinessAccess(businessId);await saveCloudStudentGroup(businessId,{id:editing??undefined,name,studentIds:members});setName("");setMembers([]);setEditing(null);await load();setOk("הקבוצה נשמרה.")}
   catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
- return <><form className="editor" onSubmit={e=>void save(e)}><h3>קבוצה חדשה</h3>
+ function edit(group:CloudStudentGroup){setEditing(group.id);setName(group.name);setMembers(group.memberIds);window.scrollTo({top:0,behavior:"smooth"})}
+ async function archive(group:CloudStudentGroup){if(!window.confirm(`להעביר את הקבוצה ${group.name} לארכיון?`))return;setBusy(true);setError("");
+  try{await assertBusinessAccess(businessId);await archiveCloudStudentGroup(businessId,group.id);if(editing===group.id){setEditing(null);setName("");setMembers([])}await load();setOk("הקבוצה הועברה לארכיון.")}
+  catch(e){setError(errorText(e))}finally{setBusy(false)}
+ }
+ return <><form className="editor" onSubmit={e=>void save(e)}><h3>{editing?"עריכת קבוצה":"קבוצה חדשה"}</h3>
   {field("שם הקבוצה",<input required maxLength={160} value={name} onChange={e=>setName(e.target.value)}/>)}
   <fieldset className="member-list"><legend>בחירת תלמידים</legend>{students.map(s=><label key={s.id}><input type="checkbox" checked={members.includes(s.id)} onChange={e=>setMembers(previous=>e.target.checked?[...previous,s.id]:previous.filter(id=>id!==s.id))}/>{s.displayName}</label>)}</fieldset>
   {error?<p className="alert" role="alert">{error}</p>:null}{ok?<p role="status">{ok}</p>:null}
-  <button className="primary-button" disabled={busy||!members.length}>שמירת קבוצה</button></form>
-  <section className="section"><h3>קבוצות פעילות</h3>{groups.map(group=><article className="list-card" key={group.id}><div><strong>{group.name}</strong><p>{group.members.map(s=>s.displayName).join(" · ")}</p></div></article>)}{!groups.length?<p className="empty">אין קבוצות להצגה.</p>:null}</section></>;
+  <div className="actions"><button className="primary-button" disabled={busy||!members.length}>שמירת קבוצה</button>{editing?<button type="button" onClick={()=>{setEditing(null);setName("");setMembers([])}}>ביטול עריכה</button>:null}</div></form>
+  <section className="section"><h3>קבוצות פעילות</h3>{groups.map(group=><article className="list-card" key={group.id}><div><strong>{group.name}</strong><p>{group.members.map(s=>s.displayName).join(" · ")}</p></div><div className="actions"><button className="link-button" disabled={busy} onClick={()=>edit(group)}>עריכה</button><button className="link-button" disabled={busy} onClick={()=>void archive(group)}>ארכיון</button></div></article>)}{!groups.length?<p className="empty">אין קבוצות להצגה.</p>:null}</section></>;
 }
 
 export function CalendarPanel({businessId}:{businessId:string}){
- const[items,setItems]=useState<CloudLessonItem[]>([]),[from,setFrom]=useState(today()),[name,setName]=useState(""),[studentId,setStudentId]=useState(""),[students,setStudents]=useState<CloudStudent[]>([]);
- const[startsOn,setStartsOn]=useState(today()),[time,setTime]=useState("16:30"),[price,setPrice]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const[items,setItems]=useState<CloudLessonItem[]>([]),[from,setFrom]=useState(today()),[name,setName]=useState(""),[studentId,setStudentId]=useState(""),[students,setStudents]=useState<CloudStudent[]>([]),[groups,setGroups]=useState<CloudStudentGroup[]>([]);
+ const[groupId,setGroupId]=useState(""),[kind,setKind]=useState<"individual"|"group">("individual"),[repeat,setRepeat]=useState<"once"|"weekly"|"biweekly">("once"),[endDate,setEndDate]=useState("");
+ const[startsOn,setStartsOn]=useState(today()),[time,setTime]=useState("16:30"),[price,setPrice]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[ok,setOk]=useState("");
  const load=useCallback(async()=>{await assertBusinessAccess(businessId);const start=new Date(`${from}T00:00:00`);const end=new Date(start);end.setDate(end.getDate()+35);
-  const [calendar,people]=await Promise.all([listCloudLessonCalendar(businessId,start.toISOString(),end.toISOString()),listCloudStudents(businessId)]);setItems(calendar);setStudents(people)
+  const [calendar,people,cloudGroups]=await Promise.all([listCloudLessonCalendar(businessId,start.toISOString(),end.toISOString()),listCloudStudents(businessId),listCloudStudentGroups(businessId)]);setItems(calendar);setStudents(people);setGroups(cloudGroups)
  },[businessId,from]);
- useEffect(()=>{setItems([]);setStudents([]);setError("");if(validDate(from))void load().catch(()=>setError("לא הצלחנו לטעון את היומן."))},[load,from]);
- async function save(event:React.FormEvent){event.preventDefault();setBusy(true);setError("");
-  try{if(!validDate(startsOn)||!studentId||name.trim().length<2)throw new Error("INVALID_INPUT");await assertBusinessAccess(businessId);
-   await createCloudLessonSeries(businessId,{studentId,title:name,startsOn,localStartTime:time,durationMinutes:60,recurrenceIntervalWeeks:1,endsOn:startsOn,defaultPriceAgorot:price?parsePositiveAgorot(price):0,parentReminderMinutes:0,studentReminderMinutes:0});setName("");await load()}
+ useEffect(()=>{setItems([]);setStudents([]);setGroups([]);setError("");if(validDate(from))void load().catch(()=>setError("לא הצלחנו לטעון את היומן."))},[load,from]);
+ async function save(event:React.FormEvent){event.preventDefault();setBusy(true);setError("");setOk("");
+  try{if(!validDate(startsOn)||(kind==="group"?!groups.some(g=>g.id===groupId):!students.some(s=>s.id===studentId))||name.trim().length<2||name.trim().length>160||
+    (repeat!=="once"&&(!validDate(endDate)||endDate<startsOn)))throw new Error("INVALID_INPUT");await assertBusinessAccess(businessId);
+   const input={title:name,startsOn,localStartTime:time,durationMinutes:60,recurrenceIntervalWeeks:repeat==="biweekly"?2:1,
+    endsOn:repeat==="once"?startsOn:endDate,defaultPriceAgorot:price?parseNonnegativeAgorot(price):0,parentReminderMinutes:0,studentReminderMinutes:0};
+   if(kind==="group")await createCloudGroupLessonSeries(businessId,{...input,groupId});else await createCloudLessonSeries(businessId,{...input,studentId});
+   setName("");await load();setOk("השיעור או סדרת השיעורים נשמרו. שיעורים עתידיים יוצגו לפי טווח התאריכים שנבחר.")}
   catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
  async function mark(item:CloudLessonItem,attendance:"scheduled"|"attended"){setBusy(true);setError("");
@@ -113,13 +125,17 @@ export function CalendarPanel({businessId}:{businessId:string}){
   catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
  return <><div className="editor"><h3>יומן שיעורים</h3>{field("הצגת שיעורים מתאריך",<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/>)}<p>השיעורים מוצגים לטווח של 35 ימים.</p></div>
-  <form className="editor" onSubmit={e=>void save(e)}><h3>קביעת שיעור יחיד</h3>
-   {field("תלמיד",<select required value={studentId} onChange={e=>setStudentId(e.target.value)}><option value="">בחרי תלמיד</option>{students.map(student=><option key={student.id} value={student.id}>{student.displayName}</option>)}</select>)}
+  <form className="editor" onSubmit={e=>void save(e)}><h3>קביעת שיעור</h3>
+   {field("סוג שיעור",<select value={kind} onChange={e=>setKind(e.target.value as typeof kind)}><option value="individual">פרטני</option><option value="group">קבוצתי</option></select>)}
+   {kind==="individual"?field("תלמיד",<select required value={studentId} onChange={e=>setStudentId(e.target.value)}><option value="">בחרי תלמיד</option>{students.map(student=><option key={student.id} value={student.id}>{student.displayName}</option>)}</select>):field("קבוצה",<select required value={groupId} onChange={e=>setGroupId(e.target.value)}><option value="">בחרי קבוצה</option>{groups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}</select>)}
    {field("נושא",<input required maxLength={160} value={name} onChange={e=>setName(e.target.value)}/>)}
    {field("תאריך",<input type="date" required value={startsOn} onChange={e=>setStartsOn(e.target.value)}/>)}
    {field("שעה",<input type="time" required value={time} onChange={e=>setTime(e.target.value)}/>)}
    {field("מחיר בש״ח",<input type="text" inputMode="decimal" value={price} onChange={e=>setPrice(e.target.value)}/>)}
-   <p className="small-note">השיעור נקבע פעם אחת, ללא תזכורת או קבלה אוטומטית.</p>
+   {field("תדירות",<select value={repeat} onChange={e=>setRepeat(e.target.value as typeof repeat)}><option value="once">פעם אחת</option><option value="weekly">כל שבוע</option><option value="biweekly">כל שבועיים</option></select>)}
+   {repeat!=="once"?field("עד תאריך",<input type="date" min={startsOn} required value={endDate} onChange={e=>setEndDate(e.target.value)}/>):null}
+   <p className="small-note">לסדרה חוזרת יש עד 26 מפגשים. לא נשלחת תזכורת ולא נוצרת קבלה אוטומטית.</p>
+   {ok?<p role="status">{ok}</p>:null}
    <button className="primary-button" disabled={busy||!businessId}>קביעת שיעור</button></form>
   {error?<p className="alert" role="alert">{error}</p>:null}
   <section className="section"><h3>שיעורים ביומן</h3>{items.map(item=><article className="list-card" key={item.participantId}><div><strong>{item.studentName} · {item.title}</strong><p>{new Intl.DateTimeFormat("he-IL",{dateStyle:"medium",timeStyle:"short"}).format(new Date(item.startsAt))} · {money(item.amountAgorot)}</p><p>{item.summary??""}</p></div><div className="actions"><button className="link-button" disabled={busy} onClick={()=>void notes(item)}>סיכום</button><button className="link-button" disabled={busy} onClick={()=>void mark(item,item.attendance==="attended"?"scheduled":"attended")}>{item.attendance==="attended"?"ביטול נוכחות":"נכח/ה"}</button></div></article>)}{!items.length?<p className="empty">אין שיעורים בטווח הזה.</p>:null}</section>

@@ -4,7 +4,7 @@ import {belongsToBusiness} from "./accessPolicy";
 
 export type WebBusiness={id:string;name:string;role:string};
 export type WebReceipt={id:string;receipt_number:number;payment_date:string;client_name:string;description:string;amount_agorot:number;status:string;pdf_storage_key:string|null;cancellation_pdf_storage_key:string|null};
-export type WebExpense={id:string;expense_date:string;supplier_name:string;category:string;amount_agorot:number};
+export type WebExpense={id:string;expense_date:string;supplier_name:string;category:string;amount_agorot:number;attachment_storage_key:string|null;attachment_original_name:string|null};
 export type WebCustomer={id:string;display_name:string;phone:string|null;email:string|null};
 export type BusinessSnapshot={receipts:WebReceipt[];expenses:WebExpense[];customers:WebCustomer[]};
 
@@ -42,13 +42,22 @@ export async function readBusinessSnapshot(businessId:string):Promise<BusinessSn
       .select("id,receipt_number,payment_date,client_name,description,amount_agorot,status,pdf_storage_key,cancellation_pdf_storage_key")
       .eq("business_id",businessId).order("id").range(from,to)),
     allPages<WebExpense>((from,to)=>supabase.from("expenses")
-      .select("id,expense_date,supplier_name,category,amount_agorot")
+      .select("id,expense_date,supplier_name,category,amount_agorot,attachment_storage_key,attachment_original_name")
       .eq("business_id",businessId).order("id").range(from,to)),
     allPages<WebCustomer>((from,to)=>supabase.from("customers")
       .select("id,display_name,phone,email")
       .eq("business_id",businessId).eq("is_archived",false).order("id").range(from,to))
   ]);
   return {receipts,expenses,customers};
+}
+
+export async function getExpenseAttachmentUrl(businessId:string,expense:WebExpense):Promise<string>{
+  if(!(await listMyBusinesses()).some(item=>item.id===businessId))throw new Error("BUSINESS_ACCESS_DENIED");
+  const key=expense.attachment_storage_key;
+  if(!key||!belongsToBusiness(businessId,key))throw new Error("ATTACHMENT_NOT_AVAILABLE");
+  const {data,error}=await supabase.storage.from("expense-attachments").createSignedUrl(key,300);
+  if(error||!data?.signedUrl)throw new Error("ATTACHMENT_NOT_AVAILABLE");
+  return assertTrustedSupabaseSignedUrl(data.signedUrl);
 }
 
 export async function getReceiptPdfUrl(businessId:string,receipt:WebReceipt):Promise<string>{
