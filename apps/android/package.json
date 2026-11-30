@@ -6,6 +6,9 @@
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
+    "web": "expo start --web",
+    "build:web": "expo export --platform web",
+    "test:web": "node --experimental-strip-types --test scripts/test-web-access.mjs",
     "check": "tsc --noEmit",
     "doctor": "npx expo-doctor",
     "verify": "node scripts/verify.mjs",
@@ -66,6 +69,7 @@
     "verify:build-asset-safety": "node scripts/verify-build-asset-safety.mjs"
   },
   "dependencies": {
+    "@expo/metro-runtime": "57.0.19",
     "@expo/vector-icons": "^15.1.1",
     "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-navigation/bottom-tabs": "^7.2.0",
@@ -87,10 +91,12 @@
     "expo-sqlite": "~57.0.7",
     "expo-status-bar": "~57.0.1",
     "react": "19.2.3",
+    "react-dom": "19.2.3",
     "react-native": "0.86.3",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
-    "react-native-url-polyfill": "^2.0.0"
+    "react-native-url-polyfill": "^2.0.0",
+    "react-native-web": "0.21.4"
   },
   "devDependencies": {
     "@types/react": "~19.2.0",
