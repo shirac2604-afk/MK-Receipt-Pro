@@ -1,0 +1,131 @@
+import React,{useCallback,useEffect,useMemo,useState} from "react";
+import type {User} from "@supabase/supabase-js";
+import {supabase} from "./src/lib/supabase";
+import {getReceiptPdfUrl,listMyBusinesses,readBusinessSnapshot,type BusinessSnapshot,type WebBusiness,type WebReceipt} from "./src/web/readModel";
+import {calculateYearSummary} from "./src/web/accessPolicy";
+import "./src/web/mobile.css";
+
+type Page="home"|"receipts"|"expenses"|"customers";
+const empty:BusinessSnapshot={receipts:[],expenses:[],customers:[]};
+const money=(agorot:number)=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS"}).format(agorot/100);
+const date=(value:string)=>value?new Intl.DateTimeFormat("he-IL").format(new Date(`${value.slice(0,10)}T12:00:00`)):"";
+const message=(error:unknown)=>{
+  if(error instanceof Error&&error.message==="PDF_NOT_AVAILABLE")return "קובץ ה־PDF עדיין אינו זמין.";
+  if(error instanceof Error&&error.message==="BUSINESS_ACCESS_DENIED")return "אין הרשאה לעסק שנבחר. יש להתחבר מחדש.";
+  return "לא הצלחנו לטעון את הנתונים. בדקי את החיבור ונסי שוב.";
+};
+
+function SignIn(){
+ const[email,setEmail]=useState("");const[password,setPassword]=useState("");
+ const[busy,setBusy]=useState(false);const[error,setError]=useState("");
+ async function submit(event:React.FormEvent<HTMLFormElement>){
+  event.preventDefault();setBusy(true);setError("");
+  try{const {error:authError}=await supabase.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
+    if(authError)throw authError;
+  }catch{setError("פרטי ההתחברות לא אומתו. בדקי את כתובת האימייל והסיסמה.")}
+  finally{setBusy(false)}
+ }
+ return <main className="web-login" dir="rtl"><div className="login-card">
+  <div className="brand-icon" aria-hidden="true">MK</div>
+  <p className="eyebrow">מפתחות להצלחה</p>
+  <h1>MK Receipt Pro</h1><p>הנתונים העסקיים שלך גם מהטלפון.</p>
+  <form onSubmit={submit}>
+   <label htmlFor="email">כתובת אימייל</label><input id="email" type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/>
+   <label htmlFor="password">סיסמה</label><input id="password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/>
+   {error?<p className="alert" role="alert">{error}</p>:null}
+   <button type="submit" disabled={busy}>{busy?"מתחברים…":"כניסה לחשבון"}</button>
+  </form>
+  <p className="small-note">הגישה לגרסת האינטרנט מיועדת כרגע לצפייה בלבד. קבלות חדשות מופקות בתוכנת Windows או באפליקציית Android.</p>
+ </div></main>
+}
+
+export default function App(){
+ const[user,setUser]=useState<User|null>(null);const[authLoading,setAuthLoading]=useState(true);
+ const[businesses,setBusinesses]=useState<WebBusiness[]>([]);const[businessId,setBusinessId]=useState("");
+ const[page,setPage]=useState<Page>("home");const[filter,setFilter]=useState("");
+ const[data,setData]=useState<BusinessSnapshot>(empty);const[loading,setLoading]=useState(false);
+ const[error,setError]=useState("");const[pdfError,setPdfError]=useState("");
+ useEffect(()=>{
+  let active=true;
+  async function verify(){const {data:{user:verified}}=await supabase.auth.getUser();if(active){setUser(verified);setAuthLoading(false)}}
+  void verify();
+  const {data:{subscription}}=supabase.auth.onAuthStateChange(()=>{void verify()});
+  return()=>{active=false;subscription.unsubscribe()};
+ },[]);
+ useEffect(()=>{
+  let active=true;
+  setBusinesses([]);setBusinessId("");setData(empty);setError("");
+  if(user)void listMyBusinesses().then(items=>{
+    if(active){setBusinesses(items);setBusinessId(items[0]?.id??"");}
+  }).catch(()=>{if(active)setError("לא ניתן לבדוק הרשאות לעסק. נסי שוב מאוחר יותר.")});
+  return()=>{active=false};
+ },[user?.id]);
+ const refresh=useCallback(async()=>{
+  if(!businessId)return;
+  setLoading(true);setError("");
+  try{setData(await readBusinessSnapshot(businessId))}
+  catch(e){setData(empty);setError(message(e))}
+  finally{setLoading(false)}
+ },[businessId]);
+ useEffect(()=>{
+  let active=true;
+  setData(empty);setError("");
+  if(businessId){setLoading(true);void readBusinessSnapshot(businessId)
+    .then(snapshot=>{if(active)setData(snapshot)})
+    .catch(e=>{if(active){setError(message(e));setData(empty)}})
+    .finally(()=>{if(active)setLoading(false)})}
+  return()=>{active=false};
+ },[businessId]);
+ const selected=businesses.find(item=>item.id===businessId);
+ const year=new Date().getFullYear();
+ const totals=useMemo(()=>calculateYearSummary(data.receipts,data.expenses,year),[data,year]);
+ async function openPdf(receipt:WebReceipt){
+  setPdfError("");
+  try{
+   const url=await getReceiptPdfUrl(businessId,receipt);
+   // Navigate in this tab: Safari blocks asynchronous popups after a network request.
+   window.location.assign(url);
+  }catch(e){setPdfError(message(e))}
+ }
+ if(authLoading)return <main className="web-loading" dir="rtl">בודקים את החיבור המאובטח…</main>;
+ if(!user)return <SignIn/>;
+ const search=filter.trim().toLocaleLowerCase("he-IL");
+ const receipts=[...data.receipts].sort((a,b)=>b.receipt_number-a.receipt_number)
+   .filter(row=>!search||`${row.receipt_number} ${row.client_name} ${row.description}`.toLocaleLowerCase("he-IL").includes(search));
+ const expenses=[...data.expenses].sort((a,b)=>b.expense_date.localeCompare(a.expense_date))
+   .filter(row=>!search||`${row.supplier_name} ${row.category}`.toLocaleLowerCase("he-IL").includes(search));
+ const customers=[...data.customers].sort((a,b)=>a.display_name.localeCompare(b.display_name,"he"))
+   .filter(row=>!search||`${row.display_name} ${row.phone??""}`.toLocaleLowerCase("he-IL").includes(search));
+ return <div className="web-shell" dir="rtl">
+  <header className="web-header"><div><span className="eyebrow">MK Receipt Pro</span><h1>שלום, {selected?.name??"ברוכה הבאה"}</h1></div>
+   <button className="text-button" onClick={()=>void supabase.auth.signOut({scope:"local"})}>התנתקות</button>
+  </header>
+  <main className="web-main">
+   {businesses.length>1?<label className="business-switch">עסק פעיל <select value={businessId} onChange={e=>setBusinessId(e.target.value)}>{businesses.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>:null}
+   {!businesses.length?<div className="notice">לא נמצא עסק שמשויך לחשבון הזה.</div>:null}
+   <div className="page-heading"><div><h2>{{home:"סקירה",receipts:"קבלות",expenses:"הוצאות",customers:"לקוחות"}[page]}</h2><p>נתונים מעודכנים מהענן · {year}</p></div>
+    <button className="refresh" disabled={loading||!businessId} onClick={()=>void refresh()}>{loading?"מעדכנים…":"רענון"}</button></div>
+   {error?<p className="alert" role="alert">{error}</p>:null}
+   {pdfError?<p className="alert" role="alert">{pdfError}</p>:null}
+   <p className="preview-notice">גרסת תצוגה: כאן אפשר לעיין במידע ובקובצי PDF קיימים. יצירת קבלות ושינויים בנתונים זמינים כרגע ב־Windows וב־Android.</p>
+   {page==="home"?<><div className="stat-grid">
+    <article className="stat"><span>הכנסות השנה</span><strong>{money(totals.income)}</strong></article>
+    <article className="stat"><span>הוצאות השנה</span><strong>{money(totals.spending)}</strong></article>
+    <article className="stat"><span>הפרש</span><strong>{money(totals.balance)}</strong></article>
+    <article className="stat"><span>קבלות פעילות השנה</span><strong>{totals.receiptCount}</strong></article>
+   </div><section className="section"><div className="section-title"><h3>קבלות אחרונות</h3><button className="link-button" onClick={()=>{setFilter("");setPage("receipts")}}>הצגת הכול</button></div>
+    {receipts.slice(0,4).map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}
+    {!receipts.length?<p className="empty">אין קבלות להצגה בעסק הנבחר.</p>:null}</section></>:null}
+   {page!=="home"?<div className="search-box"><label htmlFor="search">חיפוש</label><input id="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="חיפוש ברשימה"/></div>:null}
+   {page==="receipts"?<section className="section" aria-label="קבלות">{receipts.map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}{!receipts.length?<p className="empty">לא נמצאו קבלות.</p>:null}</section>:null}
+   {page==="expenses"?<section className="section" aria-label="הוצאות">{expenses.map(row=><article className="list-card" key={row.id}><div><strong>{row.supplier_name}</strong><p>{row.category} · {date(row.expense_date)}</p></div><b>{money(row.amount_agorot)}</b></article>)}{!expenses.length?<p className="empty">לא נמצאו הוצאות.</p>:null}</section>:null}
+   {page==="customers"?<section className="section" aria-label="לקוחות">{customers.map(row=><article className="list-card" key={row.id}><div><strong>{row.display_name}</strong>{row.phone?<p>{row.phone}</p>:null}{row.email?<p>{row.email}</p>:null}</div></article>)}{!customers.length?<p className="empty">לא נמצאו לקוחות.</p>:null}</section>:null}
+  </main>
+  <nav className="mobile-nav" aria-label="ניווט ראשי">{([['home','ראשי'],['receipts','קבלות'],['expenses','הוצאות'],['customers','לקוחות']] as const).map(([key,label])=><button key={key} aria-current={page===key?"page":undefined} onClick={()=>{setFilter("");setPage(key)}}>{label}</button>)}</nav>
+ </div>;
+}
+
+function ReceiptCard({row,onPdf}:{row:WebReceipt;onPdf:()=>void}){
+ const available=row.status==="cancelled"?!!row.cancellation_pdf_storage_key:!!row.pdf_storage_key;
+ return <article className="list-card"><div><span className="receipt-number">קבלה #{row.receipt_number}</span><strong>{row.client_name}</strong><p>{date(row.payment_date)} · {row.description}</p>{row.status==="cancelled"?<small>מבוטלת</small>:null}</div><div className="receipt-action"><b>{money(row.amount_agorot)}</b>{available?<button className="link-button" onClick={onPdf}>פתיחת PDF</button>:<small>PDF אינו זמין</small>}</div></article>;
+}

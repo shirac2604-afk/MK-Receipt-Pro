@@ -1,0 +1,46 @@
+name: Mobile web preview
+
+on:
+  push:
+    branches: [main, feature/mobile-web-foundation]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.13.1'
+          cache: npm
+          cache-dependency-path: apps/android/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Check mobile TypeScript
+        run: npm run check
+      - name: Verify browser access boundaries and turnover
+        run: npm run test:web
+      - name: Export website from current commit
+        run: npm run build:web
+      - name: Verify installable website files
+        run: |
+          test -s dist/index.html
+          test -s dist/manifest.json
+          test -s dist/app-icon.png
+          grep -q 'rel="manifest"' dist/index.html
+          grep -q '"display": "standalone"' dist/manifest.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: MK-Receipt-Pro-Mobile-Web-Preview
+          path: apps/android/dist
+          if-no-files-found: error
+          retention-days: 7
