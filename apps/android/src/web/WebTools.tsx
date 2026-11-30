@@ -5,6 +5,7 @@ import {archiveCloudStudentGroup,listCloudStudentGroups,saveCloudStudentGroup,ty
 import {createCloudGroupLessonSeries,createCloudLessonSeries,listCloudLessonCalendar,saveCloudLessonNotes,type CloudLessonItem} from "../data/supabase/LessonCloudRepository";
 import {assertBusinessAccess,addWebCustomer,addWebExpense,editWebCustomer,parseNonnegativeAgorot,parsePositiveAgorot,setWebAttendance} from "./writeModel";
 import {annualReport,downloadCsv,periodReport} from "./reports";
+import {downloadBusinessBackup,inspectBusinessBackupFile} from "./backup.web";
 import type {BusinessSnapshot,WebCustomer} from "./readModel";
 
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
@@ -152,5 +153,25 @@ export function ReportsPanel({businessId,data,loading}:{businessId:string;data:B
   {field("תקופה דו חודשית",<select value={period} onChange={e=>setPeriod(Number(e.target.value) as typeof period)}>{[1,2,3,4,5,6].map(p=><option value={p} key={p}>{p*2-1}–{p*2}</option>)}</select>)}
   <p>מחזור בתקופה: <strong>{money(bimonthly.turnover)}</strong></p>
   <button disabled={loading||!businessId} onClick={()=>downloadCsv(`receipts-${year}-period-${period}.csv`,bimonthly.csv)}>הורדת פירוט לתקופה</button>
+ </section>;
+}
+
+export function BackupPanel({businessId}:{businessId:string}){
+ const[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
+ async function download(){setBusy(true);setError("");setMessage("");
+  try{const count=await downloadBusinessBackup(businessId);setMessage(`הגיבוי הורד למכשיר: ${count} רשומות. שמרי אותו במקום פרטי.`)}
+  catch(e){setError(e instanceof Error&&e.message==="BACKUP_TOO_LARGE"?"הגיבוי גדול מדי להורדה באתר. נסי דרך האפליקציה.":"לא הצלחנו להכין את הגיבוי. בדקי את החיבור וההרשאה לעסק.")}
+  finally{setBusy(false)}
+ }
+ async function inspect(file:File){setBusy(true);setError("");setMessage("");
+  try{const result=await inspectBusinessBackupFile(file,businessId);setMessage(`מזהה העסק בקובץ תואם לעסק הנבחר, ונספרו ${result.recordCount} רשומות${result.createdAt?` · תאריך הרשום בקובץ: ${result.createdAt.slice(0,10)}`:""}. לא אומתו מקור הקובץ או שלמותו, ולא בוצע שחזור. קובצי PDF ותמונות אינם חלק מגיבוי הנתונים.`)}
+  catch(e){setError(e instanceof Error&&e.message==="DIFFERENT_BUSINESS"?"קובץ הגיבוי שייך לעסק אחר. לא בוצע שחזור.":"קובץ הגיבוי אינו תקין או גדול מדי לקריאה. לא בוצע שחזור.")}
+  finally{setBusy(false)}
+ }
+ return <section className="editor"><h3>גיבוי נתוני העסק</h3>
+  <p>אפשר להוריד קובץ JSON עם נתוני העסק המחובר, ללא קובצי PDF ותמונות. הקובץ עשוי לכלול פרטי לקוחות ותלמידים; שמרי אותו במכשיר פרטי. הפעולה אינה משנה נתונים בענן.</p>
+  <button className="primary-button" disabled={busy||!businessId} onClick={()=>void download()}>{busy?"מעבדת…":"הורדת גיבוי"}</button>
+  {field("בדיקת קובץ גיבוי (ללא שחזור)",<input type="file" accept=".json,application/json" disabled={busy||!businessId} onChange={e=>{const file=e.target.files?.[0];if(file)void inspect(file);e.currentTarget.value=""}}/>)}
+  {message?<p role="status">{message}</p>:null}{error?<p className="alert" role="alert">{error}</p>:null}
  </section>;
 }

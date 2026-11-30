@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {belongsToBusiness,calculateYearSummary} from "../src/web/accessPolicy.ts";
 import {annualReport,csvCell,periodReport} from "../src/web/reports.ts";
 import {validateDecodedImage} from "../src/security/SafeImage.ts";
+import {BACKUP_TABLES,inspectBackupJson,makeBackup} from "../src/web/backupFormat.ts";
 
 test("a receipt PDF cannot be opened from another business or a traversed path",()=>{
   const businessId="a1383149-793c-4eab-a540-176c0549b79b";
@@ -49,4 +50,17 @@ test("expense images reject mismatched bytes and oversized uploads before reachi
   assert.throws(()=>validateDecodedImage(validPng.buffer,"image/jpeg",9*1024*1024),/IMAGE_CONTENT_MISMATCH/);
   assert.throws(()=>validateDecodedImage(validPng.buffer,"image/png",7),/IMAGE_TOO_LARGE/);
   assert.throws(()=>validateDecodedImage(validPng.buffer,"image/svg+xml",9*1024*1024),/UNSUPPORTED_IMAGE_TYPE/);
+});
+
+test("a business backup can be inspected without importing and rejects tenant-mixed rows",()=>{
+ const businessId="47d9f695-22ac-44de-8b50-85550e9bf318";
+ const data=Object.fromEntries(BACKUP_TABLES.map(table=>[table,[]]));
+ data.customers=[{id:"c1",business_id:businessId,display_name:"Test"}];
+ const backup=makeBackup(businessId,"Business",data,"2026-11-30T12:00:00.000Z");
+ assert.equal(backup.notes.receiptPdfsIncluded,false);
+ assert.equal(backup.notes.attachmentsIncluded,false);
+ assert.deepEqual(inspectBackupJson(JSON.stringify(backup),businessId),{recordCount:1,createdAt:backup.createdAt,attachmentsIncluded:false});
+ assert.throws(()=>inspectBackupJson(JSON.stringify(backup),"different-business"),/DIFFERENT_BUSINESS/);
+ backup.data.customers.push({id:"c2",business_id:"different-business"});
+ assert.throws(()=>inspectBackupJson(JSON.stringify(backup),businessId),/BACKUP_TENANT_MISMATCH/);
 });
