@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {belongsToBusiness,calculateYearSummary} from "../src/web/accessPolicy.ts";
-import {annualReport,csvCell,periodReport} from "../src/web/reports.ts";
+import {annualReport,csvCell,managementSummary,periodReport} from "../src/web/reports.ts";
 import {validateDecodedImage} from "../src/security/SafeImage.ts";
 import {BACKUP_TABLES,inspectBackupJson,makeBackup} from "../src/web/backupFormat.ts";
 import {buildLessonCalendarIcs} from "../src/web/calendarIcs.ts";
@@ -36,6 +36,24 @@ test("downloads keep turnover separate from expenses and exclude cancelled recei
  assert.doesNotMatch(period.csv,/140\.00|280\.00/);
  assert.match(annual.expenses,/50\.00/);
  assert.doesNotMatch(annual.receipts,/cancelled/);
+});
+
+test("management report matches Android monthly, category and missing-document totals without changing tax turnover",()=>{
+ const data={receipts:[
+  {payment_date:"2026-07-01",amount_agorot:12000,status:"active"},
+  {payment_date:"2026-07-02",amount_agorot:14000,status:"cancelled"},
+  {payment_date:"2026-08-01",amount_agorot:28000,status:"active"},
+  {payment_date:"2025-07-01",amount_agorot:24000,status:"active"}
+ ],expenses:[
+  {expense_date:"2026-07-03",amount_agorot:5000,category:"ציוד",attachment_storage_key:null},
+  {expense_date:"2026-08-03",amount_agorot:3000,category:"ציוד",attachment_storage_key:"business/file"},
+  {expense_date:"2025-08-03",amount_agorot:9000,category:"שכירות",attachment_storage_key:null}
+ ],customers:[]};
+ const result=managementSummary(data,2026);
+ assert.deepEqual([result.incomeAgorot,result.expensesAgorot,result.netAgorot,result.activeReceiptCount,result.cancelledReceiptCount,result.expenseCount,result.missingExpenseAttachmentCount],[40000,8000,32000,2,1,2,1]);
+ assert.deepEqual(result.months.slice(6,8).map(({incomeAgorot,expensesAgorot,activeReceiptCount})=>[incomeAgorot,expensesAgorot,activeReceiptCount]),[[12000,5000,1],[28000,3000,1]]);
+ assert.deepEqual(result.expensesByCategory,[{category:"ציוד",amountAgorot:8000}]);
+ assert.equal(annualReport(data,2026).turnover,result.incomeAgorot);
 });
 
 test("spreadsheet injection is escaped before user content is exported",()=>{

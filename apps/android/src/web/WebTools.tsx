@@ -4,7 +4,7 @@ import {archiveCloudStudent,listCloudStudents,saveCloudStudent,type CloudStudent
 import {archiveCloudStudentGroup,listCloudStudentGroups,saveCloudStudentGroup,type CloudStudentGroup} from "../data/supabase/GroupCloudRepository";
 import {createCloudGroupLessonSeries,createCloudLessonSeries,listCloudLessonCalendar,saveCloudLessonNotes,type CloudLessonItem} from "../data/supabase/LessonCloudRepository";
 import {assertBusinessAccess,addWebCustomer,addWebExpense,editWebCustomer,parseNonnegativeAgorot,parsePositiveAgorot,setWebAttendance} from "./writeModel";
-import {annualReport,downloadCsv,periodReport} from "./reports";
+import {annualReport,downloadCsv,managementSummary,periodReport} from "./reports";
 import {downloadBusinessBackup,inspectBusinessBackupFile} from "./backup.web";
 import {downloadLessonCalendarIcs} from "./calendarIcs";
 import type {BusinessSnapshot,WebCustomer} from "./readModel";
@@ -158,13 +158,27 @@ export function CalendarPanel({businessId}:{businessId:string}){
 export function ReportsPanel({businessId,data,loading}:{businessId:string;data:BusinessSnapshot;loading:boolean}){
  const[year,setYear]=useState(new Date().getFullYear()),[period,setPeriod]=useState<1|2|3|4|5|6>(1);
  const annual=annualReport(data,year),bimonthly=periodReport(data,year,period);
- return <section className="editor"><h3>דוחות לניהול העסק</h3><p>הקבצים נשמרים במכשיר שלך. זהו ייצוא נתונים לבדיקה, לא הגשה לרשות המסים.</p>
-  {field("שנה",<input type="number" min="2000" max="2100" value={year} onChange={e=>setYear(Number(e.target.value))}/>)}
+ return <><div className="editor">{field("שנה",<input type="number" min="2000" max="2100" value={year} onChange={e=>setYear(Number(e.target.value))}/>)}</div>
+  {loading?<p role="status">טוען את נתוני העסק…</p>:<ManagementOverview data={data} year={year}/>}<section className="editor"><h3>דוחות לניהול העסק</h3><p>הקבצים נשמרים במכשיר שלך. זהו ייצוא נתונים לבדיקה, לא הגשה לרשות המסים.</p>
   <p>מחזור הכנסות בשנה: <strong>{money(annual.turnover)}</strong> (ללא הפחתת הוצאות)</p>
   <div className="actions"><button disabled={loading||!businessId} onClick={()=>downloadCsv(`receipts-${year}.csv`,annual.receipts)}>הורדת הכנסות</button><button disabled={loading||!businessId} onClick={()=>downloadCsv(`expenses-${year}.csv`,annual.expenses)}>הורדת הוצאות</button></div>
   {field("תקופה דו חודשית",<select value={period} onChange={e=>setPeriod(Number(e.target.value) as typeof period)}>{[1,2,3,4,5,6].map(p=><option value={p} key={p}>{p*2-1}–{p*2}</option>)}</select>)}
   <p>מחזור בתקופה: <strong>{money(bimonthly.turnover)}</strong></p>
   <button disabled={loading||!businessId} onClick={()=>downloadCsv(`receipts-${year}-period-${period}.csv`,bimonthly.csv)}>הורדת פירוט לתקופה</button>
+ </section></>;
+}
+
+function ManagementOverview({data,year}:{data:BusinessSnapshot;year:number}){
+ const report=managementSummary(data,year);
+ return <section className="editor"><h3>סיכום ניהולי לשנה</h3>
+  <p className="small-note">לצורכי ניהול בלבד. יתרה מחושבת כהכנסות פחות הוצאות ואינה רווח לצורכי מס. קבלות מבוטלות אינן נספרות בהכנסות.</p>
+  <div className="stat-grid"><div className="stat"><span>הכנסות</span><strong>{money(report.incomeAgorot)}</strong><small>{report.activeReceiptCount} קבלות פעילות</small></div>
+   <div className="stat"><span>הוצאות</span><strong>{money(report.expensesAgorot)}</strong><small>{report.expenseCount} הוצאות</small></div>
+   <div className="stat"><span>יתרה ניהולית</span><strong>{money(report.netAgorot)}</strong></div>
+   <div className="stat"><span>בדיקת מסמכים</span><strong>{report.missingExpenseAttachmentCount} ללא צרופה</strong><small>{report.cancelledReceiptCount} קבלות מבוטלות</small></div></div>
+  <details className="report-details"><summary>הכנסות והוצאות לפי חודש</summary><div className="report-scroll"><table><thead><tr><th scope="col">חודש</th><th scope="col">הכנסות</th><th scope="col">הוצאות</th><th scope="col">קבלות פעילות</th></tr></thead>
+   <tbody>{report.months.map(month=><tr key={month.month}><th scope="row">{month.month}</th><td>{money(month.incomeAgorot)}</td><td>{money(month.expensesAgorot)}</td><td>{month.activeReceiptCount}</td></tr>)}</tbody></table></div></details>
+  <details className="report-details"><summary>הוצאות לפי קטגוריה</summary>{report.expensesByCategory.length?<div className="report-scroll"><table><thead><tr><th scope="col">קטגוריה</th><th scope="col">סכום</th></tr></thead><tbody>{report.expensesByCategory.map(item=><tr key={item.category}><th scope="row">{item.category}</th><td>{money(item.amountAgorot)}</td></tr>)}</tbody></table></div>:<p>אין הוצאות בשנה שנבחרה.</p>}</details>
  </section>;
 }
 

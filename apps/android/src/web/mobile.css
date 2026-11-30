@@ -37,6 +37,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .stat{background:#fff;border:1px solid #dce4f0;border-radius:18px;padding:16px;min-width:0}
 .stat span{display:block;color:#64718a;font-size:14px;margin-bottom:10px}
 .stat strong{font-size:20px;overflow-wrap:anywhere}
+.stat small{display:block;margin-top:8px;color:#64718a;line-height:1.4}
+.report-details{margin-top:16px;border:1px solid #dce4f0;border-radius:12px;padding:12px;background:#fff}
+.report-details summary{cursor:pointer;font-weight:700}
+.report-scroll{overflow-x:auto;margin-top:12px}
+.report-scroll table{border-collapse:collapse;width:100%;min-width:410px;text-align:right}
+.report-scroll th,.report-scroll td{border-bottom:1px solid #dce4f0;padding:9px;white-space:nowrap}
 .section{margin-top:24px}
 .section h3{font-size:19px;margin:0 0 12px}
 .list-card{display:flex;align-items:center;justify-content:space-between;gap:15px;background:#fff;border:1px solid #dce4f0;border-radius:16px;padding:15px;margin-bottom:10px;min-width:0}
