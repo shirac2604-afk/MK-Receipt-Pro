@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {belongsToBusiness,calculateYearSummary} from "../src/web/accessPolicy.ts";
+import {annualReport,csvCell,periodReport} from "../src/web/reports.ts";
 
 test("a receipt PDF cannot be opened from another business or a traversed path",()=>{
   const businessId="a1383149-793c-4eab-a540-176c0549b79b";
@@ -17,4 +18,26 @@ test("the yearly summary excludes cancelled receipts and other years without sub
     {payment_date:"2025-07-11",status:"active",amount_agorot:28000}
   ],[{expense_date:"2026-07-11",amount_agorot:5000},{expense_date:"2025-07-11",amount_agorot:4000}],2026);
   assert.deepEqual(result,{income:12000,spending:5000,balance:7000,receiptCount:1});
+});
+
+test("downloads keep turnover separate from expenses and exclude cancelled receipts",()=>{
+ const data={receipts:[
+  {receipt_number:1,payment_date:"2026-07-02",client_name:"A",description:"one",amount_agorot:12000,status:"active"},
+  {receipt_number:2,payment_date:"2026-08-02",client_name:"B",description:"cancelled",amount_agorot:14000,status:"cancelled"},
+  {receipt_number:3,payment_date:"2026-09-02",client_name:"C",description:"later",amount_agorot:28000,status:"active"}
+ ],expenses:[{expense_date:"2026-07-01",supplier_name:"X",category:"supplies",amount_agorot:5000}],customers:[]};
+ const annual=annualReport(data,2026),period=periodReport(data,2026,4);
+ assert.equal(annual.turnover,40000);
+ assert.equal(period.turnover,12000);
+ assert.match(period.csv,/120\.00/);
+ assert.doesNotMatch(period.csv,/140\.00|280\.00/);
+ assert.match(annual.expenses,/50\.00/);
+ assert.doesNotMatch(annual.receipts,/cancelled/);
+});
+
+test("spreadsheet injection is escaped before user content is exported",()=>{
+ for(const unsafe of ["=1+1","+SUM(1,2)","@cmd","\t=1+1"," \r=1+1","-2"]){
+  assert.equal(csvCell(unsafe).startsWith('"\''),true,unsafe);
+ }
+ assert.equal(csvCell('a"b'),'"a""b"');
 });
