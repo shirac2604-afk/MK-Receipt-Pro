@@ -1,14 +1,25 @@
 import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system";
+import {decode} from "base64-arraybuffer";
 import {supabase} from "../lib/supabase";
 import {ALLOWED_IMAGE_MIMES,decodeAndValidateImage} from "../security/SafeImage";
+import {MAX_EXPENSE_ATTACHMENT_BYTES,validateDecodedPdf} from "../security/SafePdf";
 
 const BUCKET="expense-attachments";
-const MAX_ATTACHMENT_BYTES=9*1024*1024;
+const MAX_ATTACHMENT_BYTES=MAX_EXPENSE_ATTACHMENT_BYTES;
 
 function assertSafeAttachment(attachment:PickedAttachment):ArrayBuffer{
-  if(!ALLOWED_IMAGE_MIMES.has(attachment.mimeType))throw new Error("UNSUPPORTED_ATTACHMENT_TYPE");
+  if(attachment.mimeType!=="application/pdf"&&!ALLOWED_IMAGE_MIMES.has(attachment.mimeType))throw new Error("UNSUPPORTED_ATTACHMENT_TYPE");
   if(attachment.originalName.length>180)throw new Error("ATTACHMENT_NAME_TOO_LONG");
-  try{return decodeAndValidateImage(attachment.base64,attachment.mimeType,MAX_ATTACHMENT_BYTES)}
+  if(attachment.mimeType==="application/pdf"&&!/\.pdf$/i.test(attachment.originalName))throw new Error("ATTACHMENT_CONTENT_INVALID");
+  try{
+    if(attachment.mimeType==="application/pdf"){
+      if(attachment.base64.length>Math.ceil(MAX_ATTACHMENT_BYTES*4/3)+16)throw new Error("ATTACHMENT_TOO_LARGE");
+      return validateDecodedPdf(decode(attachment.base64));
+    }
+    return decodeAndValidateImage(attachment.base64,attachment.mimeType,MAX_ATTACHMENT_BYTES);
+  }
   catch(error){
     const code=error instanceof Error?error.message:"ATTACHMENT_INVALID";
     if(code==="UNSUPPORTED_IMAGE_TYPE")throw new Error("UNSUPPORTED_ATTACHMENT_TYPE");
@@ -18,6 +29,7 @@ function assertSafeAttachment(attachment:PickedAttachment):ArrayBuffer{
 }
 
 function extensionForMime(mime:string|undefined){
+  if(mime==="application/pdf")return "pdf";
   if(mime==="image/png")return "png";
   if(mime==="image/webp")return "webp";
   if(mime==="image/jpeg")return "jpg";
@@ -80,6 +92,18 @@ export async function pickExpensePhoto():Promise<PickedAttachment|null>{
     mimeType:mime,
     originalName:asset.fileName||`gallery.${extensionForMime(mime)}`
   };
+  assertSafeAttachment(picked);
+  return picked;
+}
+
+export async function pickExpensePdf():Promise<PickedAttachment|null>{
+  const result=await DocumentPicker.getDocumentAsync({type:"application/pdf",copyToCacheDirectory:true,multiple:false});
+  if(result.canceled)return null;
+  const asset=result.assets[0];
+  if(!asset||!asset.name||asset.name.length>180||!/\.pdf$/i.test(asset.name))throw new Error("ATTACHMENT_CONTENT_INVALID");
+  if(asset.size!==undefined&&(asset.size<=0||asset.size>MAX_ATTACHMENT_BYTES))throw new Error("ATTACHMENT_TOO_LARGE");
+  const base64=await FileSystem.readAsStringAsync(asset.uri,{encoding:FileSystem.EncodingType.Base64});
+  const picked={base64,mimeType:"application/pdf",originalName:asset.name};
   assertSafeAttachment(picked);
   return picked;
 }
