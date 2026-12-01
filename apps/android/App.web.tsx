@@ -4,6 +4,7 @@ import {supabase} from "./src/lib/supabase";
 import {getExpenseAttachmentUrl,getReceiptPdfUrl,listMyBusinesses,readBusinessSnapshot,type BusinessSnapshot,type WebBusiness,type WebCustomer,type WebExpense,type WebReceipt} from "./src/web/readModel";
 import {archiveWebCustomer,attachWebExpenseImage} from "./src/web/writeModel";
 import {calculateYearSummary} from "./src/web/accessPolicy";
+import {filterReceiptHistory,receiptHistoryTotals,receiptYears,type ReceiptStatusFilter,type ReceiptYearFilter} from "./src/web/receiptHistory";
 import {BackupPanel,CalendarPanel,CustomerForm,ExpenseForm,ReportsPanel,StudentPanel} from "./src/web/WebTools";
 import "./src/web/mobile.css";
 
@@ -45,6 +46,7 @@ export default function App(){
  const[user,setUser]=useState<User|null>(null);const[authLoading,setAuthLoading]=useState(true);
  const[businesses,setBusinesses]=useState<WebBusiness[]>([]);const[businessId,setBusinessId]=useState("");
  const[page,setPage]=useState<Page>("home");const[filter,setFilter]=useState("");
+ const[receiptYear,setReceiptYear]=useState<ReceiptYearFilter>("all"),[receiptStatus,setReceiptStatus]=useState<ReceiptStatusFilter>("all");
  const[data,setData]=useState<BusinessSnapshot>(empty);const[loading,setLoading]=useState(false);
  const[snapshotBusiness,setSnapshotBusiness]=useState("");const requestId=useRef(0);
  const[error,setError]=useState("");const[pdfError,setPdfError]=useState("");
@@ -116,8 +118,10 @@ export default function App(){
  if(authLoading)return <main className="web-loading" dir="rtl">בודקים את החיבור המאובטח…</main>;
  if(!user)return <SignIn/>;
  const search=filter.trim().toLocaleLowerCase("he-IL");
- const receipts=[...visibleData.receipts].sort((a,b)=>b.receipt_number-a.receipt_number)
-   .filter(row=>!search||`${row.receipt_number} ${row.client_name} ${row.description}`.toLocaleLowerCase("he-IL").includes(search));
+ const latestReceipts=filterReceiptHistory(visibleData.receipts,"","all","all");
+ const years=receiptYears(visibleData.receipts);
+ const receipts=filterReceiptHistory(visibleData.receipts,filter,receiptYear,receiptStatus);
+ const receiptTotals=receiptHistoryTotals(receipts);
  const expenses=[...visibleData.expenses].sort((a,b)=>b.expense_date.localeCompare(a.expense_date))
    .filter(row=>!search||`${row.supplier_name} ${row.category}`.toLocaleLowerCase("he-IL").includes(search));
  const customers=[...visibleData.customers].sort((a,b)=>a.display_name.localeCompare(b.display_name,"he"))
@@ -127,7 +131,7 @@ export default function App(){
    <button className="text-button" onClick={()=>void supabase.auth.signOut({scope:"local"})}>התנתקות</button>
   </header>
   <main className="web-main">
-   {businesses.length>1?<label className="business-switch">עסק פעיל <select value={businessId} onChange={e=>setBusinessId(e.target.value)}>{businesses.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>:null}
+   {businesses.length>1?<label className="business-switch">עסק פעיל <select value={businessId} onChange={e=>{setFilter("");setReceiptYear("all");setReceiptStatus("all");setBusinessId(e.target.value)}}>{businesses.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>:null}
    {!businesses.length?<div className="notice">לא נמצא עסק שמשויך לחשבון הזה.</div>:null}
    <div className="page-heading"><div><h2>{{home:"סקירה",receipts:"קבלות",expenses:"הוצאות",customers:"לקוחות",students:"תלמידים",calendar:"יומן",reports:"דוחות",backup:"גיבוי"}[page]}</h2><p>נתונים מעודכנים מהענן · {year}</p></div>
     <button className="refresh" disabled={loading||!businessId} onClick={()=>void refresh()}>{loading?"מעדכנים…":"רענון"}</button></div>
@@ -140,10 +144,14 @@ export default function App(){
     <article className="stat"><span>הפרש</span><strong>{money(totals.balance)}</strong></article>
     <article className="stat"><span>קבלות פעילות השנה</span><strong>{totals.receiptCount}</strong></article>
    </div><section className="section"><div className="section-title"><h3>קבלות אחרונות</h3><button className="link-button" onClick={()=>{setFilter("");setPage("receipts")}}>הצגת הכול</button></div>
-    {receipts.slice(0,4).map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}
-    {!receipts.length?<p className="empty">אין קבלות להצגה בעסק הנבחר.</p>:null}</section></>:null}
+    {latestReceipts.slice(0,4).map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}
+    {!latestReceipts.length?<p className="empty">אין קבלות להצגה בעסק הנבחר.</p>:null}</section></>:null}
    {(["receipts","expenses","customers"] as Page[]).includes(page)?<div className="search-box"><label htmlFor="search">חיפוש</label><input id="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="חיפוש ברשימה"/></div>:null}
-   {page==="receipts"?<section className="section" aria-label="קבלות">{receipts.map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}{!receipts.length?<p className="empty">לא נמצאו קבלות.</p>:null}</section>:null}
+   {page==="receipts"?<><div className="receipt-filters">
+    <label>שנה <select value={receiptYear} onChange={e=>setReceiptYear(e.target.value==="all"?"all":Number(e.target.value))}><option value="all">כל השנים</option>{years.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
+    <label>מצב <select value={receiptStatus} onChange={e=>setReceiptStatus(e.target.value as ReceiptStatusFilter)}><option value="all">הכול</option><option value="active">פעילות</option><option value="cancelled">מבוטלות</option></select></label>
+   </div><p className="receipt-summary" role="status">{receipts.length} קבלות מוצגות · {receiptTotals.activeCount} פעילות בסך {money(receiptTotals.activeAmountAgorot)} · {receiptTotals.cancelledCount} מבוטלות</p>
+   <section className="section" aria-label="קבלות">{receipts.map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}{!receipts.length?<p className="empty">לא נמצאו קבלות לפי הסינון שבחרת.</p>:null}</section></>:null}
    {page==="expenses"&&businessId?<ExpenseForm key={businessId} businessId={businessId} onSaved={refresh}/>:null}
    {page==="expenses"?<section className="section" aria-label="הוצאות">{expenses.map(row=><article className="list-card" key={row.id}><div><strong>{row.supplier_name}</strong><p>{row.category} · {date(row.expense_date)}</p><div className="actions">{row.attachment_storage_key?<button className="link-button" onClick={()=>void openAttachment(row)}>פתיחת אסמכתה</button>:<label className="attachment-picker">{attachmentBusy===row.id?"מצרפת…":"צירוף צילום"}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={!!attachmentBusy} onChange={e=>{const file=e.target.files?.[0];if(file)void attachImage(row,file);e.currentTarget.value=""}}/></label>}</div></div><b>{money(row.amount_agorot)}</b></article>)}{!expenses.length?<p className="empty">לא נמצאו הוצאות.</p>:null}</section>:null}
    {page==="customers"&&businessId?<CustomerForm key={`${businessId}-${editingCustomer?.id??"new"}`} businessId={businessId} customer={editingCustomer} onSaved={refresh} onCancel={()=>setEditingCustomer(null)}/>:null}
