@@ -1,0 +1,94 @@
+name: Android 1.0.15 signed upgrade APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/android/app.json
+      - apps/android/package.json
+      - .github/workflows/android-1.0.15-upgrade.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-1.0.15-upgrade
+  cancel-in-progress: false
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: apps/android
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EAS_NO_VCS: "1"
+      CI: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.13.1"
+      - name: Verify exact main source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify Expo SDK versions
+        run: npx expo-doctor
+      - name: Verify version, upgrade identity and Android release
+        run: |
+          node - <<'NODE'
+          const fs=require('fs');
+          const app=JSON.parse(fs.readFileSync('app.json','utf8'));
+          const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          if(app.expo.version!=='1.0.15'||pkg.version!=='1.0.15'||lock.version!=='1.0.15'||lock.packages[''].version!=='1.0.15'||
+            app.expo.android.package!=='il.mkreceiptpro.android'||app.expo.android.versionCode!==15||
+            pkg.overrides['cross-spawn']!=='7.1.0'||lock.packages['node_modules/cross-spawn']?.version!=='7.1.0'){
+            throw new Error('Android 1.0.15 upgrade identity or patched dependencies are missing');
+          }
+          NODE
+          npm run release:check
+      - name: Require existing Expo signing credentials
+        shell: bash
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "EXPO_TOKEN is missing; no signed upgrade APK can be built."
+            exit 1
+          fi
+      - name: Initialize existing Expo project
+        run: npx eas-cli@22.2.0 init --account shirac --non-interactive
+      - name: Build signed upgrade APK and wait
+        run: npx eas-cli@22.2.0 build --platform android --profile production-apk --non-interactive --wait --json > build-result.json
+      - name: Download and verify APK
+        shell: bash
+        run: |
+          node - <<'NODE'
+          const fs=require('fs');
+          const data=JSON.parse(fs.readFileSync('build-result.json','utf8'));
+          const build=Array.isArray(data)?data[0]:data;
+          const url=build?.artifacts?.buildUrl;
+          if(build?.status!=='FINISHED'||!url||!/^https:\/\//.test(url)||
+            !Number.isInteger(Number(build.appBuildVersion))||Number(build.appBuildVersion)<=25){
+            throw new Error('EAS did not return a completed APK with a higher versionCode');
+          }
+          fs.writeFileSync('apk-url.txt',url);
+          console.log('EAS build ID:',build.id,'versionCode:',build.appBuildVersion);
+          NODE
+          mkdir -p dist
+          curl --fail --location --silent --show-error "$(cat apk-url.txt)" --output dist/MK-Receipt-Pro-Android-1.0.15.apk
+          test "$(wc -c < dist/MK-Receipt-Pro-Android-1.0.15.apk)" -gt 10000000
+          unzip -tq dist/MK-Receipt-Pro-Android-1.0.15.apk
+          file dist/MK-Receipt-Pro-Android-1.0.15.apk
+          sha256sum dist/MK-Receipt-Pro-Android-1.0.15.apk > dist/SHA256SUMS.txt
+      - name: Upload signed APK and checksum
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: MK-Receipt-Pro-Android-1.0.15
+          path: |
+            apps/android/dist/MK-Receipt-Pro-Android-1.0.15.apk
+            apps/android/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
