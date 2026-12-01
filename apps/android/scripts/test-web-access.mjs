@@ -16,6 +16,26 @@ import {BACKUP_TABLES,inspectBackupJson,makeBackup} from "../src/web/backupForma
 import {buildLessonCalendarIcs} from "../src/web/calendarIcs.ts";
 import {assertWebAttendance,normalizeLessonDetails} from "../src/web/lessonDetails.ts";
 import {filterReceiptHistory,receiptHistoryTotals,receiptYears} from "../src/web/receiptHistory.ts";
+import {browserDeviceKey,webDeviceStorageKey} from "../src/web/browserDeviceIdentity.ts";
+
+test("browser device keys stay separate by account and business and cannot silently rotate",()=>{
+ const userA="11111111-1111-4111-8111-111111111111";
+ const userB="22222222-2222-4222-8222-222222222222";
+ const businessA="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+ const businessB="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+ const keys=["33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444","55555555-5555-4555-8555-555555555555"];
+ const data=new Map();
+ const storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
+ const generate=()=>keys.shift()??"INVALID";
+ const first=browserDeviceKey(storage,userA,businessA,generate);
+ assert.equal(browserDeviceKey(storage,userA,businessA,generate),first);
+ assert.notEqual(browserDeviceKey(storage,userB,businessA,generate),first);
+ assert.notEqual(browserDeviceKey(storage,userA,businessB,generate),first);
+ assert.throws(()=>webDeviceStorageKey("../../other-account",businessA),/INVALID_DEVICE_SCOPE/);
+ data.set(webDeviceStorageKey(userA,businessA),"not-a-device-key");
+ assert.throws(()=>browserDeviceKey(storage,userA,businessA,generate),/INVALID_STORED_DEVICE_KEY/);
+ assert.equal(data.get(webDeviceStorageKey(userA,businessA)),"not-a-device-key");
+});
 
 test("cancelled receipts with no cancellation document can still show their original PDF safely",()=>{
  const businessId="a1383149-793c-4eab-a540-176c0549b79b";
