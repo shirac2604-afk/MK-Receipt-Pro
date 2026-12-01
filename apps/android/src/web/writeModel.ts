@@ -1,6 +1,7 @@
 import {supabase} from "../lib/supabase";
 import {validDate,validEmail,validPhone} from "../securityValidation";
 import {validateDecodedImage} from "../security/SafeImage";
+import {MAX_EXPENSE_ATTACHMENT_BYTES,validateDecodedPdf} from "../security/SafePdf";
 import {listMyBusinesses} from "./readModel";
 import {assertWebAttendance} from "./lessonDetails";
 
@@ -61,18 +62,21 @@ export async function addWebExpense(businessId:string,input:{date:string;supplie
   if(error)throw new Error("SAVE_FAILED");
 }
 
-export async function attachWebExpenseImage(businessId:string,expenseId:string,file:File){
+export async function attachWebExpenseFile(businessId:string,expenseId:string,file:File){
   if(file.name.length>180||!file.name)throw new Error("ATTACHMENT_INVALID");
-  if(file.size<=0||file.size>9*1024*1024)throw new Error("IMAGE_TOO_LARGE");
-  // The native app uses the same allowed formats, magic-byte check and 9 MB limit.
-  const buffer=validateDecodedImage(await file.arrayBuffer(),file.type,9*1024*1024);
-  const ext=({"image/jpeg":"jpg","image/png":"png","image/webp":"webp"} as Record<string,string>)[file.type];
+  if(file.size<=0||file.size>MAX_EXPENSE_ATTACHMENT_BYTES)throw new Error("ATTACHMENT_TOO_LARGE");
+  const pdf=file.type==="application/pdf"||(!file.type&&/\.pdf$/i.test(file.name));
+  if(pdf&&!/\.pdf$/i.test(file.name))throw new Error("ATTACHMENT_INVALID");
+  // Match Android's format, signature and 9 MB limit; reject disguised uploads.
+  const contentType=pdf?"application/pdf":file.type;
+  const buffer=pdf?validateDecodedPdf(await file.arrayBuffer()):validateDecodedImage(await file.arrayBuffer(),contentType,MAX_EXPENSE_ATTACHMENT_BYTES);
+  const ext=pdf?"pdf":({"image/jpeg":"jpg","image/png":"png","image/webp":"webp"} as Record<string,string>)[contentType];
   await assertBusinessAccess(businessId);
   const {data:expense,error:lookupError}=await supabase.from("expenses")
     .select("id,attachment_storage_key").eq("business_id",businessId).eq("id",expenseId).maybeSingle();
   if(lookupError||!expense||expense.attachment_storage_key)throw new Error("ATTACHMENT_UNAVAILABLE");
   const key=`${businessId}/${expenseId}/${crypto.randomUUID()}.${ext}`;
-  const {error:uploadError}=await supabase.storage.from("expense-attachments").upload(key,buffer,{contentType:file.type,upsert:false,cacheControl:"3600"});
+  const {error:uploadError}=await supabase.storage.from("expense-attachments").upload(key,buffer,{contentType,upsert:false,cacheControl:"3600"});
   if(uploadError)throw new Error("ATTACHMENT_UPLOAD_FAILED");
   const {data:updated,error:updateError}=await supabase.from("expenses")
     .update({attachment_storage_key:key,attachment_original_name:file.name,updated_at:new Date().toISOString()})

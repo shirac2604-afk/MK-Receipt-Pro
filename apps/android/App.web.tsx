@@ -2,7 +2,7 @@ import React,{useCallback,useEffect,useMemo,useRef,useState} from "react";
 import type {User} from "@supabase/supabase-js";
 import {supabase} from "./src/lib/supabase";
 import {getExpenseAttachmentUrl,getReceiptPdfUrl,listMyBusinesses,readBusinessSnapshot,type BusinessSnapshot,type WebBusiness,type WebCustomer,type WebExpense,type WebReceipt} from "./src/web/readModel";
-import {archiveWebCustomer,attachWebExpenseImage} from "./src/web/writeModel";
+import {archiveWebCustomer,attachWebExpenseFile} from "./src/web/writeModel";
 import {calculateYearSummary,selectReceiptPdfStorageKey} from "./src/web/accessPolicy";
 import {filterReceiptHistory,receiptHistoryTotals,receiptYears,type ReceiptStatusFilter,type ReceiptYearFilter} from "./src/web/receiptHistory";
 import {BackupPanel,CustomerForm,ExpenseForm,ReportsPanel,StudentPanel} from "./src/web/WebTools";
@@ -49,7 +49,7 @@ export default function App(){
  const[receiptYear,setReceiptYear]=useState<ReceiptYearFilter>("all"),[receiptStatus,setReceiptStatus]=useState<ReceiptStatusFilter>("all");
  const[data,setData]=useState<BusinessSnapshot>(empty);const[loading,setLoading]=useState(false);
  const[snapshotBusiness,setSnapshotBusiness]=useState("");const requestId=useRef(0);
- const[error,setError]=useState("");const[pdfError,setPdfError]=useState("");
+ const[error,setError]=useState("");
  const[editingCustomer,setEditingCustomer]=useState<WebCustomer|null>(null);
  const[attachmentBusy,setAttachmentBusy]=useState("");
  useEffect(()=>{
@@ -90,15 +90,9 @@ export default function App(){
  const selected=businesses.find(item=>item.id===businessId);
  const year=new Date().getFullYear();
  const totals=useMemo(()=>calculateYearSummary(visibleData.receipts,visibleData.expenses,year),[visibleData,year]);
- async function openAttachment(expense:WebExpense){
-  setPdfError("");
-  try{window.location.assign(await getExpenseAttachmentUrl(businessId,expense))}
-  catch{setPdfError("לא הצלחנו לפתוח את האסמכתה. בדקי שהקובץ זמין ונסי שוב.")}
- }
- async function attachImage(expense:WebExpense,file:File){
+ async function attachFile(expense:WebExpense,file:File){
   setAttachmentBusy(expense.id);setError("");
-  try{await attachWebExpenseImage(businessId,expense.id,file);await refresh()}
-  catch{setError("לא הצלחנו לצרף את התמונה. ההוצאה הקיימת לא נמחקה. בחרי תמונת JPG, PNG או WebP עד 9MB.")}
+  try{await attachWebExpenseFile(businessId,expense.id,file);await refresh()}
   finally{setAttachmentBusy("")}
  }
  async function archiveCustomer(customer:WebCustomer){
@@ -128,7 +122,6 @@ export default function App(){
    <div className="page-heading"><div><h2>{{home:"סקירה",receipts:"קבלות",expenses:"הוצאות",customers:"לקוחות",students:"תלמידים",reports:"דוחות",backup:"גיבוי"}[page]}</h2><p>נתונים מעודכנים מהענן · {year}</p></div>
     <button className="refresh" disabled={loading||!businessId} onClick={()=>void refresh()}>{loading?"מעדכנים…":"רענון"}</button></div>
    {error?<p className="alert" role="alert">{error}</p>:null}
-   {pdfError?<p className="alert" role="alert">{pdfError}</p>:null}
    <p className="preview-notice">אפשר לצפות בקבלות ולנהל לקוחות, הוצאות, תלמידים ושיעורים. הפקת קבלות וביטולן עדיין זמינים בתוכנה ובאפליקציית Android בלבד. הדוחות באתר הם קבצים לניהול העסק, ואינם הגשה לרשות המסים.</p>
    {page==="home"?<><div className="stat-grid">
     <article className="stat"><span>הכנסות השנה</span><strong>{money(totals.income)}</strong></article>
@@ -145,7 +138,7 @@ export default function App(){
    </div><p className="receipt-summary" role="status">{receipts.length} קבלות מוצגות · {receiptTotals.activeCount} פעילות בסך {money(receiptTotals.activeAmountAgorot)} · {receiptTotals.cancelledCount} מבוטלות</p>
    <section className="section" aria-label="קבלות">{receipts.map(row=><ReceiptCard key={`${businessId}:${row.id}`} row={row} businessId={businessId}/>)}{!receipts.length?<p className="empty">לא נמצאו קבלות לפי הסינון שבחרת.</p>:null}</section></>:null}
    {page==="expenses"&&businessId?<ExpenseForm key={businessId} businessId={businessId} onSaved={refresh}/>:null}
-   {page==="expenses"?<section className="section" aria-label="הוצאות">{expenses.map(row=><article className="list-card" key={row.id}><div><strong>{row.supplier_name}</strong><p>{row.category} · {date(row.expense_date)}</p><div className="actions">{row.attachment_storage_key?<button className="link-button" onClick={()=>void openAttachment(row)}>פתיחת אסמכתה</button>:<label className="attachment-picker">{attachmentBusy===row.id?"מצרפת…":"צירוף צילום"}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={!!attachmentBusy} onChange={e=>{const file=e.target.files?.[0];if(file)void attachImage(row,file);e.currentTarget.value=""}}/></label>}</div></div><b>{money(row.amount_agorot)}</b></article>)}{!expenses.length?<p className="empty">לא נמצאו הוצאות.</p>:null}</section>:null}
+   {page==="expenses"?<section className="section" aria-label="הוצאות">{expenses.map(row=><ExpenseCard key={`${businessId}:${row.id}`} row={row} businessId={businessId} attachmentBusy={!!attachmentBusy} onAttachment={file=>attachFile(row,file)}/>)}{!expenses.length?<p className="empty">לא נמצאו הוצאות.</p>:null}</section>:null}
    {page==="customers"&&businessId?<CustomerForm key={`${businessId}-${editingCustomer?.id??"new"}`} businessId={businessId} customer={editingCustomer} onSaved={refresh} onCancel={()=>setEditingCustomer(null)}/>:null}
    {page==="customers"?<section className="section" aria-label="לקוחות">{customers.map(row=><article className="list-card" key={row.id}><div><strong>{row.display_name}</strong>{row.phone?<p>{row.phone}</p>:null}{row.email?<p>{row.email}</p>:null}</div><div className="actions"><button className="link-button" onClick={()=>{setEditingCustomer(row);window.scrollTo({top:0,behavior:"smooth"})}}>עריכה</button><button className="link-button" onClick={()=>void archiveCustomer(row)}>ארכיון</button></div></article>)}{!customers.length?<p className="empty">לא נמצאו לקוחות.</p>:null}</section>:null}
    {page==="students"&&businessId?<StudentPanel key={businessId} businessId={businessId}/>:null}
@@ -173,4 +166,17 @@ function ReceiptCard({row,businessId}:{row:WebReceipt;businessId:string}){
   finally{setBusy(false)}
  }
  return <article className="list-card"><div><span className="receipt-number">קבלה #{row.receipt_number}</span><strong>{row.client_name}</strong><p>{date(row.payment_date)} · {row.description}</p>{row.status==="cancelled"?<small>מבוטלת</small>:null}{pdfError?<p className="alert" role="alert">{pdfError}</p>:null}</div><div className="receipt-action"><b>{money(row.amount_agorot)}</b>{!available?<small>PDF אינו זמין</small>:prepared?<a className="link-button" href={prepared.url} target="_blank" rel="noopener noreferrer">{row.status==="cancelled"&&prepared.kind==="original"?"פתיחת הקבלה המקורית (מבוטלת)":"פתיחת PDF מוכן"}</a>:<button className="link-button" disabled={busy} onClick={()=>void preparePdf()}>{busy?"מכינים קישור…":"הכנת קישור PDF"}</button>}</div></article>;
+}
+
+function ExpenseCard({row,businessId,attachmentBusy,onAttachment}:{row:WebExpense;businessId:string;attachmentBusy:boolean;onAttachment:(file:File)=>Promise<void>}){
+ const[url,setUrl]=useState("");const[busy,setBusy]=useState(false),[error,setError]=useState("");
+ useEffect(()=>{if(!url)return;const timer=window.setTimeout(()=>setUrl(""),240_000);return()=>window.clearTimeout(timer)},[url]);
+ async function prepare(){setBusy(true);setError("");setUrl("");
+  try{setUrl(await getExpenseAttachmentUrl(businessId,row))}
+  catch{setError("לא הצלחנו לפתוח את האסמכתה. בדקי שהקובץ זמין ונסי שוב.")}
+  finally{setBusy(false)}
+ }
+ async function attach(file:File){setError("");try{await onAttachment(file)}catch{setError("לא הצלחנו לצרף את האסמכתה. ההוצאה נשמרה. בחרי PDF, JPG, PNG או WebP עד 9MB ונסי שוב.")}}
+ const pick=(accept:string,label:string,capture?:"environment")=><label className="attachment-picker">{attachmentBusy?"מצרפת…":label}<input type="file" accept={accept} capture={capture} disabled={attachmentBusy} onChange={event=>{const file=event.target.files?.[0];if(file)void attach(file);event.currentTarget.value=""}}/></label>;
+ return <article className="list-card"><div><strong>{row.supplier_name}</strong><p>{row.category} · {date(row.expense_date)}</p><div className="actions">{row.attachment_storage_key?url?<a className="link-button" href={url} target="_blank" rel="noopener noreferrer">פתיחת אסמכתה מוכנה</a>:<button className="link-button" disabled={busy} onClick={()=>void prepare()}>{busy?"מכינים קישור…":"הכנת קישור לאסמכתה"}</button>:<>{pick("image/jpeg,image/png,image/webp","צילום","environment")}{pick("application/pdf,.pdf,image/jpeg,image/png,image/webp","בחירת קובץ PDF או תמונה")}</>}</div>{error?<p className="alert" role="alert">{error}</p>:null}</div><b>{money(row.amount_agorot)}</b></article>;
 }

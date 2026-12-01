@@ -7,7 +7,7 @@ import type {Expense} from "../domain/types";
 import {useLiveDataRepository} from "../hooks/useLiveDataRepository";
 import {useBusiness} from "../context/BusinessContext";
 import {
- takeExpensePhoto,pickExpensePhoto,uploadExpenseAttachment,
+ takeExpensePhoto,pickExpensePhoto,pickExpensePdf,uploadExpenseAttachment,
  createExpenseAttachmentSignedUrl,type PickedAttachment
 } from "../services/ExpenseAttachmentService";
 import {theme} from "../theme/theme";
@@ -45,6 +45,10 @@ export default function ExpensesScreen(){
  async function chooseGallery(){
    try{setAttachment(await pickExpensePhoto())}
    catch(e){Alert.alert("גלריה",e instanceof Error?e.message:"שגיאה לא ידועה")}
+ }
+ async function choosePdf(){
+   try{const picked=await pickExpensePdf();if(picked)setAttachment(picked)}
+   catch(e){Alert.alert("קובץ PDF",e instanceof Error?e.message:"לא ניתן לבחור את הקובץ")}
  }
 
  async function add(){
@@ -113,6 +117,10 @@ export default function ExpensesScreen(){
          <Ionicons name="images-outline" size={20} color={theme.primary}/>
          <Text style={s.attachText}>בחירה מהגלריה</Text>
        </Pressable>
+       <Pressable style={s.attachButton} onPress={()=>void choosePdf()}>
+         <Ionicons name="document-text-outline" size={20} color={theme.primary}/>
+         <Text style={s.attachText}>קובץ PDF</Text>
+       </Pressable>
      </View>
 
      {attachment?<View style={s.selected}>
@@ -155,8 +163,8 @@ const s=StyleSheet.create({
  input:{backgroundColor:"#F8FAFC",borderWidth:1,borderColor:theme.border,borderRadius:12,padding:12},
  button:{backgroundColor:theme.primary,borderRadius:12,padding:14,alignItems:"center"},
  buttonText:{color:"#fff",fontWeight:"800"},
- attachmentActions:{flexDirection:"row",gap:8},
- attachButton:{flex:1,flexDirection:"row",gap:6,alignItems:"center",justifyContent:"center",backgroundColor:theme.primarySoft,borderRadius:12,padding:11},
+ attachmentActions:{flexDirection:"row",gap:8,flexWrap:"wrap"},
+ attachButton:{flex:1,minWidth:100,flexDirection:"row",gap:6,alignItems:"center",justifyContent:"center",backgroundColor:theme.primarySoft,borderRadius:12,padding:11},
  attachText:{color:theme.primary,fontWeight:"700",fontSize:12},
  selected:{flexDirection:"row",alignItems:"center",gap:6,backgroundColor:"#F8FAFC",borderRadius:12,padding:10},
  selectedText:{flex:1,color:theme.text,fontSize:12,textAlign:"right"},

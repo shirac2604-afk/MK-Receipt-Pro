@@ -3,6 +3,15 @@ import {test} from "node:test";
 import {belongsToBusiness,calculateYearSummary,selectReceiptPdfStorageKey} from "../src/web/accessPolicy.ts";
 import {annualReport,csvCell,managementSummary,periodReport} from "../src/web/reports.ts";
 import {validateDecodedImage} from "../src/security/SafeImage.ts";
+import {validateDecodedPdf,MAX_EXPENSE_ATTACHMENT_BYTES} from "../src/security/SafePdf.ts";
+
+test("PDF attachments require a bounded PDF header and EOF marker",()=>{
+ const valid=new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF\n");
+ assert.equal(validateDecodedPdf(valid.buffer),valid.buffer);
+ assert.throws(()=>validateDecodedPdf(new TextEncoder().encode("<html>%%EOF</html>").buffer),/ATTACHMENT_CONTENT_INVALID/);
+ assert.throws(()=>validateDecodedPdf(new TextEncoder().encode("%PDF-1.7\nmissing trailer").buffer),/ATTACHMENT_CONTENT_INVALID/);
+ assert.throws(()=>validateDecodedPdf(new Uint8Array(MAX_EXPENSE_ATTACHMENT_BYTES+1).buffer),/ATTACHMENT_TOO_LARGE/);
+});
 import {BACKUP_TABLES,inspectBackupJson,makeBackup} from "../src/web/backupFormat.ts";
 import {buildLessonCalendarIcs} from "../src/web/calendarIcs.ts";
 import {assertWebAttendance,normalizeLessonDetails} from "../src/web/lessonDetails.ts";
