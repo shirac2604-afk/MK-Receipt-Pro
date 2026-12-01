@@ -1,6 +1,6 @@
 import {supabase} from "../lib/supabase";
 import {assertTrustedSupabaseSignedUrl} from "../security/TrustedExternalUrl";
-import {belongsToBusiness} from "./accessPolicy";
+import {belongsToBusiness,selectReceiptPdfStorageKey} from "./accessPolicy";
 
 export type WebBusiness={id:string;name:string;role:string};
 export type WebReceipt={id:string;receipt_number:number;payment_date:string;client_name:string;description:string;amount_agorot:number;status:string;pdf_storage_key:string|null;cancellation_pdf_storage_key:string|null};
@@ -60,11 +60,10 @@ export async function getExpenseAttachmentUrl(businessId:string,expense:WebExpen
   return assertTrustedSupabaseSignedUrl(data.signedUrl);
 }
 
-export async function getReceiptPdfUrl(businessId:string,receipt:WebReceipt):Promise<string>{
+export async function getReceiptPdfUrl(businessId:string,receipt:WebReceipt):Promise<{url:string;kind:"original"|"cancellation"}>{
   if(!(await listMyBusinesses()).some(item=>item.id===businessId))throw new Error("BUSINESS_ACCESS_DENIED");
-  const key=receipt.status==="cancelled"?receipt.cancellation_pdf_storage_key:receipt.pdf_storage_key;
-  if(!key||!belongsToBusiness(businessId,key))throw new Error("PDF_NOT_AVAILABLE");
-  const {data,error}=await supabase.storage.from("receipt-documents").createSignedUrl(key,60);
+  const {key,kind}=selectReceiptPdfStorageKey(businessId,receipt);
+  const {data,error}=await supabase.storage.from("receipt-documents").createSignedUrl(key,300);
   if(error||!data?.signedUrl)throw new Error("PDF_NOT_AVAILABLE");
-  return assertTrustedSupabaseSignedUrl(data.signedUrl);
+  return {url:assertTrustedSupabaseSignedUrl(data.signedUrl),kind};
 }
