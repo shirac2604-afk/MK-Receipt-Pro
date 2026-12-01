@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {belongsToBusiness,calculateYearSummary} from "../src/web/accessPolicy.ts";
+import {belongsToBusiness,calculateYearSummary,selectReceiptPdfStorageKey} from "../src/web/accessPolicy.ts";
 import {annualReport,csvCell,managementSummary,periodReport} from "../src/web/reports.ts";
 import {validateDecodedImage} from "../src/security/SafeImage.ts";
 import {BACKUP_TABLES,inspectBackupJson,makeBackup} from "../src/web/backupFormat.ts";
 import {buildLessonCalendarIcs} from "../src/web/calendarIcs.ts";
 import {assertWebAttendance,normalizeLessonDetails} from "../src/web/lessonDetails.ts";
 import {filterReceiptHistory,receiptHistoryTotals,receiptYears} from "../src/web/receiptHistory.ts";
+
+test("cancelled receipts with no cancellation document can still show their original PDF safely",()=>{
+ const businessId="a1383149-793c-4eab-a540-176c0549b79b";
+ const original=`${businessId}/receipt-1/receipt-42.pdf`;
+ const cancellation=`${businessId}/receipt-1/cancellation-42.pdf`;
+ assert.deepEqual(selectReceiptPdfStorageKey(businessId,{status:"cancelled",pdf_storage_key:original,cancellation_pdf_storage_key:null}),{key:original,kind:"original"});
+ assert.deepEqual(selectReceiptPdfStorageKey(businessId,{status:"cancelled",pdf_storage_key:original,cancellation_pdf_storage_key:cancellation}),{key:cancellation,kind:"cancellation"});
+ assert.throws(()=>selectReceiptPdfStorageKey(businessId,{status:"cancelled",pdf_storage_key:"another-business/receipt.pdf",cancellation_pdf_storage_key:null}),/PDF_NOT_AVAILABLE/);
+ assert.throws(()=>selectReceiptPdfStorageKey(businessId,{status:"active",pdf_storage_key:null,cancellation_pdf_storage_key:cancellation}),/PDF_NOT_AVAILABLE/);
+});
 
 test("receipt history filters years and cancelled documents without counting them as revenue",()=>{
  const rows=[

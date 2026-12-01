@@ -3,7 +3,7 @@ import type {User} from "@supabase/supabase-js";
 import {supabase} from "./src/lib/supabase";
 import {getExpenseAttachmentUrl,getReceiptPdfUrl,listMyBusinesses,readBusinessSnapshot,type BusinessSnapshot,type WebBusiness,type WebCustomer,type WebExpense,type WebReceipt} from "./src/web/readModel";
 import {archiveWebCustomer,attachWebExpenseImage} from "./src/web/writeModel";
-import {calculateYearSummary} from "./src/web/accessPolicy";
+import {calculateYearSummary,selectReceiptPdfStorageKey} from "./src/web/accessPolicy";
 import {filterReceiptHistory,receiptHistoryTotals,receiptYears,type ReceiptStatusFilter,type ReceiptYearFilter} from "./src/web/receiptHistory";
 import {BackupPanel,CalendarPanel,CustomerForm,ExpenseForm,ReportsPanel,StudentPanel} from "./src/web/WebTools";
 import "./src/web/mobile.css";
@@ -90,14 +90,6 @@ export default function App(){
  const selected=businesses.find(item=>item.id===businessId);
  const year=new Date().getFullYear();
  const totals=useMemo(()=>calculateYearSummary(visibleData.receipts,visibleData.expenses,year),[visibleData,year]);
- async function openPdf(receipt:WebReceipt){
-  setPdfError("");
-  try{
-   const url=await getReceiptPdfUrl(businessId,receipt);
-   // Navigate in this tab: Safari blocks asynchronous popups after a network request.
-   window.location.assign(url);
-  }catch(e){setPdfError(message(e))}
- }
  async function openAttachment(expense:WebExpense){
   setPdfError("");
   try{window.location.assign(await getExpenseAttachmentUrl(businessId,expense))}
@@ -144,14 +136,14 @@ export default function App(){
     <article className="stat"><span>הפרש</span><strong>{money(totals.balance)}</strong></article>
     <article className="stat"><span>קבלות פעילות השנה</span><strong>{totals.receiptCount}</strong></article>
    </div><section className="section"><div className="section-title"><h3>קבלות אחרונות</h3><button className="link-button" onClick={()=>{setFilter("");setPage("receipts")}}>הצגת הכול</button></div>
-    {latestReceipts.slice(0,4).map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}
+    {latestReceipts.slice(0,4).map(row=><ReceiptCard key={`${businessId}:${row.id}`} row={row} businessId={businessId}/>)}
     {!latestReceipts.length?<p className="empty">אין קבלות להצגה בעסק הנבחר.</p>:null}</section></>:null}
    {(["receipts","expenses","customers"] as Page[]).includes(page)?<div className="search-box"><label htmlFor="search">חיפוש</label><input id="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="חיפוש ברשימה"/></div>:null}
    {page==="receipts"?<><div className="receipt-filters">
     <label>שנה <select value={receiptYear} onChange={e=>setReceiptYear(e.target.value==="all"?"all":Number(e.target.value))}><option value="all">כל השנים</option>{years.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
     <label>מצב <select value={receiptStatus} onChange={e=>setReceiptStatus(e.target.value as ReceiptStatusFilter)}><option value="all">הכול</option><option value="active">פעילות</option><option value="cancelled">מבוטלות</option></select></label>
    </div><p className="receipt-summary" role="status">{receipts.length} קבלות מוצגות · {receiptTotals.activeCount} פעילות בסך {money(receiptTotals.activeAmountAgorot)} · {receiptTotals.cancelledCount} מבוטלות</p>
-   <section className="section" aria-label="קבלות">{receipts.map(row=><ReceiptCard key={row.id} row={row} onPdf={()=>void openPdf(row)}/>)}{!receipts.length?<p className="empty">לא נמצאו קבלות לפי הסינון שבחרת.</p>:null}</section></>:null}
+   <section className="section" aria-label="קבלות">{receipts.map(row=><ReceiptCard key={`${businessId}:${row.id}`} row={row} businessId={businessId}/>)}{!receipts.length?<p className="empty">לא נמצאו קבלות לפי הסינון שבחרת.</p>:null}</section></>:null}
    {page==="expenses"&&businessId?<ExpenseForm key={businessId} businessId={businessId} onSaved={refresh}/>:null}
    {page==="expenses"?<section className="section" aria-label="הוצאות">{expenses.map(row=><article className="list-card" key={row.id}><div><strong>{row.supplier_name}</strong><p>{row.category} · {date(row.expense_date)}</p><div className="actions">{row.attachment_storage_key?<button className="link-button" onClick={()=>void openAttachment(row)}>פתיחת אסמכתה</button>:<label className="attachment-picker">{attachmentBusy===row.id?"מצרפת…":"צירוף צילום"}<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={!!attachmentBusy} onChange={e=>{const file=e.target.files?.[0];if(file)void attachImage(row,file);e.currentTarget.value=""}}/></label>}</div></div><b>{money(row.amount_agorot)}</b></article>)}{!expenses.length?<p className="empty">לא נמצאו הוצאות.</p>:null}</section>:null}
    {page==="customers"&&businessId?<CustomerForm key={`${businessId}-${editingCustomer?.id??"new"}`} businessId={businessId} customer={editingCustomer} onSaved={refresh} onCancel={()=>setEditingCustomer(null)}/>:null}
@@ -165,7 +157,21 @@ export default function App(){
  </div>;
 }
 
-function ReceiptCard({row,onPdf}:{row:WebReceipt;onPdf:()=>void}){
- const available=row.status==="cancelled"?!!row.cancellation_pdf_storage_key:!!row.pdf_storage_key;
- return <article className="list-card"><div><span className="receipt-number">קבלה #{row.receipt_number}</span><strong>{row.client_name}</strong><p>{date(row.payment_date)} · {row.description}</p>{row.status==="cancelled"?<small>מבוטלת</small>:null}</div><div className="receipt-action"><b>{money(row.amount_agorot)}</b>{available?<button className="link-button" onClick={onPdf}>פתיחת PDF</button>:<small>PDF אינו זמין</small>}</div></article>;
+function ReceiptCard({row,businessId}:{row:WebReceipt;businessId:string}){
+ const[prepared,setPrepared]=useState<{url:string;kind:"original"|"cancellation"}|null>(null);
+ const[busy,setBusy]=useState(false),[pdfError,setPdfError]=useState("");
+ let available=true;
+ try{selectReceiptPdfStorageKey(businessId,row)}catch{available=false}
+ useEffect(()=>{
+  if(!prepared)return;
+  const timer=window.setTimeout(()=>setPrepared(null),240_000);
+  return()=>window.clearTimeout(timer);
+ },[prepared]);
+ async function preparePdf(){
+  setBusy(true);setPdfError("");setPrepared(null);
+  try{setPrepared(await getReceiptPdfUrl(businessId,row))}
+  catch(e){setPdfError(e instanceof Error&&e.message==="PDF_NOT_AVAILABLE"?"הקובץ אינו זמין בענן כרגע. נסי שוב מאוחר יותר.":message(e))}
+  finally{setBusy(false)}
+ }
+ return <article className="list-card"><div><span className="receipt-number">קבלה #{row.receipt_number}</span><strong>{row.client_name}</strong><p>{date(row.payment_date)} · {row.description}</p>{row.status==="cancelled"?<small>מבוטלת</small>:null}{pdfError?<p className="alert" role="alert">{pdfError}</p>:null}</div><div className="receipt-action"><b>{money(row.amount_agorot)}</b>{!available?<small>PDF אינו זמין</small>:prepared?<a className="link-button" href={prepared.url} target="_blank" rel="noopener noreferrer">{row.status==="cancelled"&&prepared.kind==="original"?"פתיחת הקבלה המקורית (מבוטלת)":"פתיחת PDF מוכן"}</a>:<button className="link-button" disabled={busy} onClick={()=>void preparePdf()}>{busy?"מכינים קישור…":"הכנת קישור PDF"}</button>}</div></article>;
 }
