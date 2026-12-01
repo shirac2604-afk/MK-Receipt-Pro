@@ -6,6 +6,7 @@ on:
     paths:
       - apps/android/app.json
       - apps/android/package.json
+      - apps/android/src/services/ExpenseAttachmentService.ts
       - .github/workflows/android-1.0.15-upgrade.yml
 
 permissions:

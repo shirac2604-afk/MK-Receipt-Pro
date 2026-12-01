@@ -1,6 +1,7 @@
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
+// Expo SDK 57's top-level readAsStringAsync throws at runtime; use the supported legacy entry.
+import * as FileSystem from "expo-file-system/legacy";
 import {decode} from "base64-arraybuffer";
 import {supabase} from "../lib/supabase";
 import {ALLOWED_IMAGE_MIMES,decodeAndValidateImage} from "../security/SafeImage";
