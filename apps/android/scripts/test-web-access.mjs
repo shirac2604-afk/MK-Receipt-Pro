@@ -5,6 +5,7 @@ import {annualReport,csvCell,managementSummary,periodReport} from "../src/web/re
 import {validateDecodedImage} from "../src/security/SafeImage.ts";
 import {BACKUP_TABLES,inspectBackupJson,makeBackup} from "../src/web/backupFormat.ts";
 import {buildLessonCalendarIcs} from "../src/web/calendarIcs.ts";
+import {assertWebAttendance,normalizeLessonDetails} from "../src/web/lessonDetails.ts";
 
 test("a receipt PDF cannot be opened from another business or a traversed path",()=>{
   const businessId="a1383149-793c-4eab-a540-176c0549b79b";
@@ -97,4 +98,12 @@ test("calendar export deduplicates group lessons, protects student names by defa
  const named=buildLessonCalendarIcs(business,[{...base,kind:"individual"}],new Date("2026-11-30T12:00:00Z"),true).content;
  assert.match(named.replaceAll("\r\n ",""),/SUMMARY:עברית\\,\\nBEGIN:VTODO · תלמיד א/);
  for(const line of named.split("\r\n").filter(Boolean))assert.ok(Buffer.byteLength(line,"utf8")<=75);
+});
+
+test("lesson edit accepts native attendance values and rejects invalid states or oversized notes",()=>{
+ for(const status of ["scheduled","attended","absent","cancelled","late_cancelled"])assert.doesNotThrow(()=>assertWebAttendance(status));
+ for(const status of ["paid","refunded","unknown",""])assert.throws(()=>assertWebAttendance(status),/INVALID_ATTENDANCE/);
+ assert.deepEqual(normalizeLessonDetails("  סיכום  ","  שיעורי בית  "),{summary:"סיכום",homework:"שיעורי בית"});
+ assert.throws(()=>normalizeLessonDetails("a".repeat(2001),""),/LESSON_NOTES_TOO_LONG/);
+ assert.throws(()=>normalizeLessonDetails("","b".repeat(2001)),/LESSON_NOTES_TOO_LONG/);
 });

@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState} from "react";
+import React,{useCallback,useEffect,useRef,useState} from "react";
 import {validDate} from "../securityValidation";
 import {archiveCloudStudent,listCloudStudents,saveCloudStudent,type CloudStudent} from "../data/supabase/StudentCloudRepository";
 import {archiveCloudStudentGroup,listCloudStudentGroups,saveCloudStudentGroup,type CloudStudentGroup} from "../data/supabase/GroupCloudRepository";
@@ -7,6 +7,7 @@ import {assertBusinessAccess,addWebCustomer,addWebExpense,editWebCustomer,parseN
 import {annualReport,downloadCsv,managementSummary,periodReport} from "./reports";
 import {downloadBusinessBackup,inspectBusinessBackupFile} from "./backup.web";
 import {downloadLessonCalendarIcs} from "./calendarIcs";
+import {attendanceOptions,normalizeLessonDetails} from "./lessonDetails";
 import type {BusinessSnapshot,WebCustomer} from "./readModel";
 
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
@@ -106,10 +107,18 @@ export function CalendarPanel({businessId}:{businessId:string}){
  const[groupId,setGroupId]=useState(""),[kind,setKind]=useState<"individual"|"group">("individual"),[repeat,setRepeat]=useState<"once"|"weekly"|"biweekly">("once"),[endDate,setEndDate]=useState("");
  const[startsOn,setStartsOn]=useState(today()),[time,setTime]=useState("16:30"),[price,setPrice]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[ok,setOk]=useState("");
  const[includeNames,setIncludeNames]=useState(false),[calendarMessage,setCalendarMessage]=useState("");
- const load=useCallback(async()=>{await assertBusinessAccess(businessId);const start=new Date(`${from}T00:00:00`);const end=new Date(start);end.setDate(end.getDate()+35);
-  const [calendar,people,cloudGroups]=await Promise.all([listCloudLessonCalendar(businessId,start.toISOString(),end.toISOString()),listCloudStudents(businessId),listCloudStudentGroups(businessId)]);setItems(calendar);setStudents(people);setGroups(cloudGroups)
+ const[editingLesson,setEditingLesson]=useState<string|null>(null),[editingParticipant,setEditingParticipant]=useState<string|null>(null),[summaryDraft,setSummaryDraft]=useState(""),[homeworkDraft,setHomeworkDraft]=useState(""),[notesMessage,setNotesMessage]=useState("");
+ const requestId=useRef(0);
+ const scopeRef=useRef("");scopeRef.current=`${businessId}:${from}`;
+ const load=useCallback(async()=>{const scope=`${businessId}:${from}`;if(scope!==scopeRef.current)return;
+  const request=++requestId.current;await assertBusinessAccess(businessId);const start=new Date(`${from}T00:00:00`);const end=new Date(start);end.setDate(end.getDate()+35);
+  const [calendar,people,cloudGroups]=await Promise.all([listCloudLessonCalendar(businessId,start.toISOString(),end.toISOString()),listCloudStudents(businessId),listCloudStudentGroups(businessId)]);
+  if(request===requestId.current&&scope===scopeRef.current){setItems(calendar);setStudents(people);setGroups(cloudGroups)}
  },[businessId,from]);
- useEffect(()=>{setItems([]);setStudents([]);setGroups([]);setError("");if(validDate(from))void load().catch(()=>setError("לא הצלחנו לטעון את היומן."))},[load,from]);
+ useEffect(()=>{let active=true;setItems([]);setStudents([]);setGroups([]);setEditingLesson(null);setEditingParticipant(null);setNotesMessage("");setError("");
+  if(validDate(from))void load().catch(()=>{if(active)setError("לא הצלחנו לטעון את היומן.")});
+  return()=>{active=false;requestId.current++}
+ },[load,from]);
  async function save(event:React.FormEvent){event.preventDefault();setBusy(true);setError("");setOk("");
   try{if(!validDate(startsOn)||(kind==="group"?!groups.some(g=>g.id===groupId):!students.some(s=>s.id===studentId))||name.trim().length<2||name.trim().length>160||
     (repeat!=="once"&&(!validDate(endDate)||endDate<startsOn)))throw new Error("INVALID_INPUT");await assertBusinessAccess(businessId);
@@ -119,13 +128,18 @@ export function CalendarPanel({businessId}:{businessId:string}){
    setName("");await load();setOk("השיעור או סדרת השיעורים נשמרו. שיעורים עתידיים יוצגו לפי טווח התאריכים שנבחר.")}
   catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
- async function mark(item:CloudLessonItem,attendance:"scheduled"|"attended"){setBusy(true);setError("");
+ async function mark(item:CloudLessonItem,attendance:string){
+  if((attendance==="cancelled"||attendance==="late_cancelled")&&!window.confirm(item.payment==="paid"?"השיעור מסומן כשולם. שינוי הנוכחות לא יבטל תשלום או קבלה. לשמור את שינוי הנוכחות?":"לסמן את השיעור כמבוטל?"))return;
+  setBusy(true);setError("");
   try{await setWebAttendance(businessId,item.participantId,item.lessonId,attendance);await load()}
   catch(e){setError(errorText(e))}finally{setBusy(false)}
  }
- async function notes(item:CloudLessonItem){const summary=window.prompt("סיכום שיעור",item.summary??"");if(summary===null)return;
-  setBusy(true);setError("");try{await assertBusinessAccess(businessId);await saveCloudLessonNotes(businessId,item.lessonId,summary,item.homework??"");await load()}
-  catch(e){setError(errorText(e))}finally{setBusy(false)}
+ function editNotes(item:CloudLessonItem){setEditingLesson(item.lessonId);setEditingParticipant(item.participantId);setSummaryDraft(item.summary??"");setHomeworkDraft(item.homework??"");setNotesMessage("");setError("")}
+ async function saveNotes(event:React.FormEvent){event.preventDefault();setBusy(true);setError("");
+  try{if(!editingLesson||!items.some(item=>item.lessonId===editingLesson))throw new Error("LESSON_NOT_FOUND");
+   const details=normalizeLessonDetails(summaryDraft,homeworkDraft);await assertBusinessAccess(businessId);
+   await saveCloudLessonNotes(businessId,editingLesson,details.summary,details.homework);await load();setEditingLesson(null);setEditingParticipant(null);setNotesMessage("סיכום השיעור ושיעורי הבית נשמרו.")}
+  catch(e){setError(e instanceof Error&&e.message==="LESSON_NOTES_TOO_LONG"?"סיכום ושיעורי בית מוגבלים ל־2,000 תווים כל אחד.":errorText(e))}finally{setBusy(false)}
  }
  async function exportCalendar(){setError("");setCalendarMessage("");setBusy(true);
   try{await assertBusinessAccess(businessId);const start=new Date(`${from}T00:00:00`),end=new Date(start);end.setDate(end.getDate()+35);
@@ -150,8 +164,19 @@ export function CalendarPanel({businessId}:{businessId:string}){
    <p className="small-note">לסדרה חוזרת יש עד 26 מפגשים. לא נשלחת תזכורת ולא נוצרת קבלה אוטומטית.</p>
    {ok?<p role="status">{ok}</p>:null}
    <button className="primary-button" disabled={busy||!businessId}>קביעת שיעור</button></form>
-  {error?<p className="alert" role="alert">{error}</p>:null}
-  <section className="section"><h3>שיעורים ביומן</h3>{items.map(item=><article className="list-card" key={item.participantId}><div><strong>{item.studentName} · {item.title}</strong><p>{new Intl.DateTimeFormat("he-IL",{dateStyle:"medium",timeStyle:"short"}).format(new Date(item.startsAt))} · {money(item.amountAgorot)}</p><p>{item.summary??""}</p></div><div className="actions"><button className="link-button" disabled={busy} onClick={()=>void notes(item)}>סיכום</button><button className="link-button" disabled={busy} onClick={()=>void mark(item,item.attendance==="attended"?"scheduled":"attended")}>{item.attendance==="attended"?"ביטול נוכחות":"נכח/ה"}</button></div></article>)}{!items.length?<p className="empty">אין שיעורים בטווח הזה.</p>:null}</section>
+  {error?<p className="alert" role="alert">{error}</p>:null}{notesMessage?<p role="status">{notesMessage}</p>:null}
+  <section className="section"><h3>שיעורים ביומן</h3><p className="small-note">שינוי נוכחות אינו משנה את מצב התשלום או קבלה קיימת. סיכום ושיעורי בית של שיעור קבוצתי משותפים לכל משתתפיו.</p>
+   {items.map(item=><article className="list-card lesson-card" key={item.participantId}>
+    <div className="lesson-row"><div><strong>{item.studentName} · {item.title}</strong><p>{new Intl.DateTimeFormat("he-IL",{dateStyle:"medium",timeStyle:"short"}).format(new Date(item.startsAt))} · {money(item.amountAgorot)}</p>
+     {item.summary?<p>סיכום: {item.summary}</p>:null}{item.homework?<p>שיעורי בית: {item.homework}</p>:null}</div>
+     <div className="lesson-actions"><label className="field">נוכחות<select aria-label={`נוכחות ${item.studentName}`} value={item.attendance} disabled={busy} onChange={e=>void mark(item,e.target.value)}>
+      {attendanceOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+      <button className="link-button" type="button" disabled={busy} onClick={()=>editNotes(item)}>עריכת סיכום ושיעורי בית</button></div></div>
+    {editingParticipant===item.participantId?<form className="lesson-notes" onSubmit={e=>void saveNotes(e)}>
+     {field("סיכום השיעור",<textarea maxLength={2000} value={summaryDraft} onChange={e=>setSummaryDraft(e.target.value)}/>)}
+     {field("שיעורי בית",<textarea maxLength={2000} value={homeworkDraft} onChange={e=>setHomeworkDraft(e.target.value)}/>)}
+     <div className="actions"><button className="primary-button" disabled={busy}>שמירת פרטי השיעור</button><button type="button" disabled={busy} onClick={()=>{setEditingLesson(null);setEditingParticipant(null)}}>ביטול</button></div></form>:null}
+   </article>)}{!items.length?<p className="empty">אין שיעורים בטווח הזה.</p>:null}</section>
  </>;
 }
 

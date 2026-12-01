@@ -2,6 +2,7 @@ import {supabase} from "../lib/supabase";
 import {validDate,validEmail,validPhone} from "../securityValidation";
 import {validateDecodedImage} from "../security/SafeImage";
 import {listMyBusinesses} from "./readModel";
+import {assertWebAttendance} from "./lessonDetails";
 
 // Browser writes use the user's Supabase session and the same business RLS as native apps.
 // Check fresh membership before each operation; RLS is still the final authority.
@@ -82,7 +83,8 @@ export async function attachWebExpenseImage(businessId:string,expenseId:string,f
   }
 }
 
-export async function setWebAttendance(businessId:string,participantId:string,lessonId:string,attendance:"scheduled"|"attended"){
+export async function setWebAttendance(businessId:string,participantId:string,lessonId:string,attendance:string){
+  assertWebAttendance(attendance);
   await assertBusinessAccess(businessId);
   // Preserve payment status and paid_at; changing attendance is not a payment transaction.
   const {data,error}=await supabase.from("lesson_participants").update({attendance_status:attendance,updated_at:new Date().toISOString()})
