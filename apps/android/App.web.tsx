@@ -5,10 +5,10 @@ import {getExpenseAttachmentUrl,getReceiptPdfUrl,listMyBusinesses,readBusinessSn
 import {archiveWebCustomer,attachWebExpenseImage} from "./src/web/writeModel";
 import {calculateYearSummary,selectReceiptPdfStorageKey} from "./src/web/accessPolicy";
 import {filterReceiptHistory,receiptHistoryTotals,receiptYears,type ReceiptStatusFilter,type ReceiptYearFilter} from "./src/web/receiptHistory";
-import {BackupPanel,CalendarPanel,CustomerForm,ExpenseForm,ReportsPanel,StudentPanel} from "./src/web/WebTools";
+import {BackupPanel,CustomerForm,ExpenseForm,ReportsPanel,StudentPanel} from "./src/web/WebTools";
 import "./src/web/mobile.css";
 
-type Page="home"|"receipts"|"expenses"|"customers"|"students"|"calendar"|"reports"|"backup";
+type Page="home"|"receipts"|"expenses"|"customers"|"students"|"reports"|"backup";
 const empty:BusinessSnapshot={receipts:[],expenses:[],customers:[]};
 const money=(agorot:number)=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS"}).format(agorot/100);
 const date=(value:string)=>value?new Intl.DateTimeFormat("he-IL").format(new Date(`${value.slice(0,10)}T12:00:00`)):"";
@@ -38,7 +38,7 @@ function SignIn(){
    {error?<p className="alert" role="alert">{error}</p>:null}
    <button type="submit" disabled={busy}>{busy?"מתחברים…":"כניסה לחשבון"}</button>
   </form>
-  <p className="small-note">הגישה לגרסת האינטרנט מיועדת כרגע לצפייה בלבד. קבלות חדשות מופקות בתוכנת Windows או באפליקציית Android.</p>
+  <p className="small-note">באתר אפשר לצפות בקבלות ולנהל לקוחות, הוצאות ותלמידים. קבלות חדשות מופקות כרגע בתוכנת Windows או באפליקציית Android. באייפון אפשר לפתוח את האתר ב־Safari ולבחור שיתוף ← הוספה למסך הבית.</p>
  </div></main>
 }
 
@@ -125,7 +125,7 @@ export default function App(){
   <main className="web-main">
    {businesses.length>1?<label className="business-switch">עסק פעיל <select value={businessId} onChange={e=>{setFilter("");setReceiptYear("all");setReceiptStatus("all");setBusinessId(e.target.value)}}>{businesses.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>:null}
    {!businesses.length?<div className="notice">לא נמצא עסק שמשויך לחשבון הזה.</div>:null}
-   <div className="page-heading"><div><h2>{{home:"סקירה",receipts:"קבלות",expenses:"הוצאות",customers:"לקוחות",students:"תלמידים",calendar:"יומן",reports:"דוחות",backup:"גיבוי"}[page]}</h2><p>נתונים מעודכנים מהענן · {year}</p></div>
+   <div className="page-heading"><div><h2>{{home:"סקירה",receipts:"קבלות",expenses:"הוצאות",customers:"לקוחות",students:"תלמידים",reports:"דוחות",backup:"גיבוי"}[page]}</h2><p>נתונים מעודכנים מהענן · {year}</p></div>
     <button className="refresh" disabled={loading||!businessId} onClick={()=>void refresh()}>{loading?"מעדכנים…":"רענון"}</button></div>
    {error?<p className="alert" role="alert">{error}</p>:null}
    {pdfError?<p className="alert" role="alert">{pdfError}</p>:null}
@@ -149,11 +149,10 @@ export default function App(){
    {page==="customers"&&businessId?<CustomerForm key={`${businessId}-${editingCustomer?.id??"new"}`} businessId={businessId} customer={editingCustomer} onSaved={refresh} onCancel={()=>setEditingCustomer(null)}/>:null}
    {page==="customers"?<section className="section" aria-label="לקוחות">{customers.map(row=><article className="list-card" key={row.id}><div><strong>{row.display_name}</strong>{row.phone?<p>{row.phone}</p>:null}{row.email?<p>{row.email}</p>:null}</div><div className="actions"><button className="link-button" onClick={()=>{setEditingCustomer(row);window.scrollTo({top:0,behavior:"smooth"})}}>עריכה</button><button className="link-button" onClick={()=>void archiveCustomer(row)}>ארכיון</button></div></article>)}{!customers.length?<p className="empty">לא נמצאו לקוחות.</p>:null}</section>:null}
    {page==="students"&&businessId?<StudentPanel key={businessId} businessId={businessId}/>:null}
-   {page==="calendar"&&businessId?<CalendarPanel key={businessId} businessId={businessId}/>:null}
    {page==="reports"&&businessId?<ReportsPanel businessId={businessId} data={visibleData} loading={loading||snapshotBusiness!==businessId}/>:null}
    {page==="backup"&&businessId?<BackupPanel key={businessId} businessId={businessId}/>:null}
   </main>
-  <nav className="mobile-nav" aria-label="ניווט ראשי">{([['home','ראשי'],['receipts','קבלות'],['expenses','הוצאות'],['customers','לקוחות'],['students','תלמידים'],['calendar','יומן'],['reports','דוחות'],['backup','גיבוי']] as const).map(([key,label])=><button key={key} aria-current={page===key?"page":undefined} onClick={()=>{setFilter("");setPage(key)}}>{label}</button>)}</nav>
+  <nav className="mobile-nav" aria-label="ניווט ראשי">{([['home','ראשי'],['receipts','קבלות'],['expenses','הוצאות'],['customers','לקוחות'],['students','תלמידים'],['reports','דוחות'],['backup','גיבוי']] as const).map(([key,label])=><button key={key} aria-current={page===key?"page":undefined} onClick={()=>{setFilter("");setPage(key);window.scrollTo({top:0})}}>{label}</button>)}</nav>
  </div>;
 }
 
