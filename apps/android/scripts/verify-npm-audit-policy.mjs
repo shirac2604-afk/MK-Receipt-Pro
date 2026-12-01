@@ -54,6 +54,15 @@ console.log(advisoriesOk ? "PASS" : "FAIL", "audit is clean or contains only doc
 console.log(cleanAudit || imageSizePresent ? "PASS" : "FAIL", "no unexpected root advisory package is present");
 
 if (!severityOk || !advisoriesOk || (!cleanAudit && !imageSizePresent)) {
+  const findings = Object.entries(audit?.vulnerabilities ?? {}).map(([name, item]) => ({
+    package: name,
+    severity: item.severity,
+    advisories: (item.via ?? [])
+      .filter((entry) => typeof entry === "object")
+      .map((entry) => entry.url ?? entry.name),
+    fixAvailable: item.fixAvailable,
+  }));
+  console.error("Audit findings:", JSON.stringify(findings));
   console.error("Audit policy changed. Review new or changed npm advisories before release.");
   process.exit(1);
 }
