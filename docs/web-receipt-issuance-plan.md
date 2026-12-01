@@ -3,6 +3,8 @@
 The private mobile site can display and open existing receipts. Its receipt-creation control must remain disabled until all of the following work is verified together. Do not use a live numbered receipt as a test fixture.
 
 1. Register a browser device for the signed-in user and selected business with a cryptographically random key. Keep keys scoped to the account and business, and preserve the revoked-device tombstone. The `20261201120000_web_device_registration.sql` migration prepares the database for the `web` platform; deploying source alone does not change production.
+
+   The browser registration helper lives in `apps/android/src/web/browserDevice.ts`. It is deliberately not called from the site yet. It saves a scoped key before registration and reuses that key even if the server rejects it as revoked; a failed registration must not silently switch to a new identity.
 2. Share the existing receipt validation and numbered reservation/issuance RPC workflow with the native clients. Verify that only an active device belonging to the same business can reserve and issue and that retries cannot issue twice.
 3. Render the same receipt content as a Hebrew PDF in the browser, upload the actual PDF to the receipt's business-scoped storage path, and link the storage key through the guarded RPC. Confirm retrieval on iPhone Safari and Android Chrome. If PDF creation/upload/link fails, show an explicit recoverable state and never claim that issuance completed.
 4. Run an end-to-end test with a test business and dummy customer data, including duplicate-tap, failed-upload/retry, device revocation, business switch and reopening the PDF. Verify receipts retain their existing numbers on Windows and Android. Use no real business receipts or tax submissions.
