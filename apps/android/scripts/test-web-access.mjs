@@ -6,6 +6,21 @@ import {validateDecodedImage} from "../src/security/SafeImage.ts";
 import {BACKUP_TABLES,inspectBackupJson,makeBackup} from "../src/web/backupFormat.ts";
 import {buildLessonCalendarIcs} from "../src/web/calendarIcs.ts";
 import {assertWebAttendance,normalizeLessonDetails} from "../src/web/lessonDetails.ts";
+import {filterReceiptHistory,receiptHistoryTotals,receiptYears} from "../src/web/receiptHistory.ts";
+
+test("receipt history filters years and cancelled documents without counting them as revenue",()=>{
+ const rows=[
+  {id:"one",receipt_number:4,payment_date:"2026-07-03",client_name:"נועה",description:"שיעור",amount_agorot:12000,status:"active"},
+  {id:"two",receipt_number:5,payment_date:"2026-07-04",client_name:"נועה",description:"בוטלה",amount_agorot:14000,status:"cancelled"},
+  {id:"three",receipt_number:3,payment_date:"2025-11-04",client_name:"ליה",description:"שיעור",amount_agorot:28000,status:"active"}
+ ];
+ assert.deepEqual(receiptYears(rows),[2026,2025]);
+ const result=filterReceiptHistory(rows," נועה ",2026,"all");
+ assert.deepEqual(result.map(row=>row.id),["two","one"]);
+ assert.deepEqual(receiptHistoryTotals(result),{activeCount:1,cancelledCount:1,activeAmountAgorot:12000});
+ assert.deepEqual(filterReceiptHistory(rows,"",2026,"cancelled").map(row=>row.id),["two"]);
+ assert.equal(rows[0].id,"one");
+});
 
 test("a receipt PDF cannot be opened from another business or a traversed path",()=>{
   const businessId="a1383149-793c-4eab-a540-176c0549b79b";

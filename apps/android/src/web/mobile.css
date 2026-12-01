@@ -62,6 +62,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .link-button{background:transparent;border:0;padding:7px 0;color:#0b2b5b;text-decoration:underline;font-size:14px;font-weight:800}
 .empty{text-align:center;padding:30px;background:#fff;border-radius:16px}
 .search-box{display:grid;gap:8px;margin:18px 0}
+.receipt-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.receipt-filters label{display:grid;gap:8px;font-size:14px;font-weight:700}
+.receipt-filters select{width:100%;min-width:0;min-height:46px;padding:10px 12px;border:1px solid #dce4f0;border-radius:12px;background:#fff;color:#102a56}
+.receipt-summary{margin:12px 0 18px;color:#344868;font-size:14px;line-height:1.6}
 .editor{display:grid;gap:12px;background:#fff;border:1px solid #dce4f0;border-radius:18px;padding:18px;margin:18px 0}
 .editor h3{font-size:19px;margin:0 0 5px}
 .editor p{line-height:1.5;margin:4px 0}
