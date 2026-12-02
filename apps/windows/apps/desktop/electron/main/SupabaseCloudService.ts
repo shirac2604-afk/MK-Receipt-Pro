@@ -434,12 +434,23 @@ export class SupabaseCloudService {
     await this.assertCurrentDeviceActive();
     const current=this.status;
     if(!current.connected||!current.businessId)throw new Error("CLOUD_CONNECTION_REQUIRED_FOR_PDF");
+    // An uncertain previous response may have linked the original PDF already.
+    // Keep its bytes and key stable across retries and other devices.
+    const receipt=await this.getReceiptById(receiptId);
+    if(receipt.receiptNumber!==receiptNumber||receipt.status!=="active")throw new Error("CLOUD_RECEIPT_PDF_SCOPE_MISMATCH");
+    if(receipt.originalPdfPath)return receipt.originalPdfPath;
     const bytes=fs.readFileSync(pdfPath);
-    const storageKey=`${current.businessId}/${receiptId}/receipt-${receiptNumber}.pdf`;
-    const {error:uploadError}=await this.client.storage.from("receipt-documents").upload(storageKey,bytes,{contentType:"application/pdf",upsert:true});
+    const nonce=`${Date.now()}${crypto.randomInt(1_000_000_000).toString().padStart(9,"0")}`;
+    const storageKey=`${current.businessId}/${receiptId}/${nonce}-receipt-${receiptNumber}.pdf`;
+    const {error:uploadError}=await this.client.storage.from("receipt-documents").upload(storageKey,bytes,{contentType:"application/pdf",upsert:false});
     if(uploadError)throw new Error(`CLOUD_RECEIPT_PDF_UPLOAD_FAILED:${uploadError.message}`);
     const {error:updateError}=await this.client.rpc("link_receipt_pdf_storage_key",{p_business_id:current.businessId,p_receipt_id:receiptId,p_pdf_storage_key:storageKey});
-    if(updateError)throw new Error(`CLOUD_RECEIPT_PDF_LINK_FAILED:${updateError.message}`);
+    if(updateError){
+      // A timed-out RPC may have committed. Check the authoritative receipt.
+      let linked:string|null=null;
+      try{linked=(await this.getReceiptById(receiptId)).originalPdfPath}catch{}
+      if(linked!==storageKey)throw new Error(`CLOUD_RECEIPT_PDF_LINK_FAILED:${updateError.message}`);
+    }
     return storageKey;
   }
 
