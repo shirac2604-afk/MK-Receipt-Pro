@@ -13,3 +13,5 @@ The private mobile site can display and open existing receipts. Its receipt-crea
 5. Enable the website issuance UI only after the same build and backend migration pass these checks. A source change, successful CI run and real-device test are separate outcomes.
 
 The Windows and Android device-list types include `web` so those clients can display a registered browser once rollout is complete. This preparation does not add a receipt-creation control to the site.
+
+The staged `apps/android/src/web/receiptPdfPersistence.ts` verifies an already issued receipt's PDF bytes, business-scoped path, Storage upload, guarded link and readback. A retry re-reads the saved key first after a lost response. It is not called from the published site; an actual Supabase adapter and test-business end-to-end verification are still required.
