@@ -8,7 +8,7 @@ const mocks=vi.hoisted(()=>({
   writeText:vi.fn(),
 }));
 vi.mock("electron",()=>({
-  app:{getPath:vi.fn(()=>""),getVersion:vi.fn(()=>"1.1.18")},
+  app:{getPath:vi.fn(()=>""),getVersion:vi.fn(()=>"1.1.19")},
   BrowserWindow:vi.fn(),
   clipboard:{writeText:mocks.writeText},
   dialog:{},
