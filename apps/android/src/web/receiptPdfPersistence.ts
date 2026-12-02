@@ -26,14 +26,15 @@ export async function saveBrowserReceiptPdf(input:{
   !Number.isSafeInteger(receipt.receiptNumber)||receipt.receiptNumber<=0)
   throw new Error("INVALID_RECEIPT_PDF_SCOPE");
  const prefix=businessId+"/"+receipt.id+"/";
+ const allowed=new RegExp("^"+prefix+"(?:[0-9]+-)?receipt-"+receipt.receiptNumber+"\\.pdf$");
  if(receipt.originalPdfPath){
-  if(!receipt.originalPdfPath.startsWith(prefix))throw new Error("INVALID_EXISTING_RECEIPT_PDF_KEY");
+  if(!allowed.test(receipt.originalPdfPath))throw new Error("INVALID_EXISTING_RECEIPT_PDF_KEY");
   return receipt.originalPdfPath;
  }
  // A lost response to an earlier request must not trigger another upload.
  const previous=await storage.loadLinkedKey(receipt.id);
  if(previous){
-  if(!previous.startsWith(prefix))throw new Error("INVALID_EXISTING_RECEIPT_PDF_KEY");
+  if(!allowed.test(previous))throw new Error("INVALID_EXISTING_RECEIPT_PDF_KEY");
   return previous;
  }
  const bytes=await makePdf();

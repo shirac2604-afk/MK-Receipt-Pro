@@ -31,4 +31,5 @@ test("invalid PDF bytes and another business storage path are blocked",async()=>
  const storage={async upload(){throw new Error("unexpected upload")},async link(){},async loadLinkedKey(){return null}};
  await assert.rejects(saveBrowserReceiptPdf({businessId:"other",receipt,makePdf:async()=>bytes,storage}),/INVALID_RECEIPT_PDF_SCOPE/);
  await assert.rejects(saveBrowserReceiptPdf({businessId,receipt:{...receipt,originalPdfPath:"other/r.pdf"},makePdf:async()=>bytes,storage}),/INVALID_EXISTING_RECEIPT_PDF_KEY/);
+ await assert.rejects(saveBrowserReceiptPdf({businessId,receipt:{...receipt,originalPdfPath:businessId+"/"+receipt.id+"/../other.pdf"},makePdf:async()=>bytes,storage}),/INVALID_EXISTING_RECEIPT_PDF_KEY/);
 });
