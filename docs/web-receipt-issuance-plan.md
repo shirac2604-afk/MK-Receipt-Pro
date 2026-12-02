@@ -14,6 +14,8 @@ The private mobile site can display and open existing receipts. Its receipt-crea
 
 The Windows and Android device-list types include `web` so those clients can display a registered browser once rollout is complete. This preparation does not add a receipt-creation control to the site.
 
-The staged `apps/android/src/web/receiptPdfPersistence.ts` verifies an already issued receipt's PDF bytes, business-scoped path, Storage upload, guarded link and readback. A retry re-reads the saved key first after a lost response. It is not called from the published site; an actual Supabase adapter and test-business end-to-end verification are still required.
+The staged `apps/android/src/web/receiptPdfPersistence.ts` verifies an already issued receipt's PDF bytes, business-scoped path, Storage upload, guarded link and readback. A retry re-reads the saved key first after a lost response. It is not called from the published site; test-business end-to-end verification is still required.
 
 `apps/android/src/web/receiptPdfStorageAdapter.ts` now maps the staged persistence operations to the authenticated Supabase Storage/RPC calls and active business-scoped receipt readback. Neither the adapter nor the persistence helper is wired into the published site's issuance UI. Its first use requires a test-business end-to-end run and iPhone Safari verification.
+
+Before enabling browser issuance, apply and verify `20261202120000_immutable_receipt_pdf_link.sql` in a test environment. It binds a document key to the receipt number, permits a repeat link to the identical key, rejects replacement with a different key and removes authenticated Storage UPDATE for receipt PDFs. Android's document workflow first reloads a receipt's current PDF key so a retry does not create another document for an already linked receipt. Production deployment requires checks with installed Windows/Android clients, including recovering a receipt without a PDF; merging source alone does not apply SQL.
