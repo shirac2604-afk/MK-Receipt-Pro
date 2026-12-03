@@ -3,12 +3,12 @@ import {validDate} from "../securityValidation";
 import {archiveCloudStudent,listCloudStudents,saveCloudStudent,type CloudStudent} from "../data/supabase/StudentCloudRepository";
 import {archiveCloudStudentGroup,listCloudStudentGroups,saveCloudStudentGroup,type CloudStudentGroup} from "../data/supabase/GroupCloudRepository";
 import {createCloudGroupLessonSeries,createCloudLessonSeries,listCloudLessonCalendar,saveCloudLessonNotes,type CloudLessonItem} from "../data/supabase/LessonCloudRepository";
-import {assertBusinessAccess,addWebCustomer,addWebExpense,editWebCustomer,parseNonnegativeAgorot,parsePositiveAgorot,setWebAttendance} from "./writeModel";
+import {assertBusinessAccess,addWebCustomer,addWebExpense,editWebCustomer,editWebExpense,parseNonnegativeAgorot,parsePositiveAgorot,setWebAttendance} from "./writeModel";
 import {annualReport,downloadCsv,managementSummary,periodReport} from "./reports";
 import {downloadBusinessBackup,inspectBusinessBackupFile} from "./backup.web";
 import {downloadLessonCalendarIcs} from "./calendarIcs";
 import {attendanceOptions,normalizeLessonDetails} from "./lessonDetails";
-import type {BusinessSnapshot,WebCustomer} from "./readModel";
+import type {BusinessSnapshot,WebCustomer,WebExpense} from "./readModel";
 
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const money=(agorot:number)=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS"}).format(agorot/100);
@@ -31,22 +31,24 @@ export function CustomerForm({businessId,customer,onSaved,onCancel}:{businessId:
   <div className="actions"><button className="primary-button" disabled={busy||!businessId}>{busy?"שומרת…":"שמירת לקוח"}</button>{customer?<button type="button" onClick={onCancel}>ביטול עריכה</button>:null}</div></form>;
 }
 
-export function ExpenseForm({businessId,onSaved}:{businessId:string;onSaved:()=>Promise<void>}){
- const[date,setDate]=useState(today()),[supplier,setSupplier]=useState(""),[amount,setAmount]=useState(""),[category,setCategory]=useState("אחר"),[notes,setNotes]=useState("");
+export function ExpenseForm({businessId,expense,onSaved,onCancel}:{businessId:string;expense:WebExpense|null;onSaved:()=>Promise<void>;onCancel:()=>void}){
+ const[date,setDate]=useState(expense?.expense_date??today()),[supplier,setSupplier]=useState(expense?.supplier_name??""),[amount,setAmount]=useState(expense?String(expense.amount_agorot/100):""),[category,setCategory]=useState(expense?.category??"אחר"),[notes,setNotes]=useState(expense?.notes??"");
  const[busy,setBusy]=useState(false),[error,setError]=useState(""),[ok,setOk]=useState("");
  async function save(event:React.FormEvent){event.preventDefault();setBusy(true);setError("");setOk("");
-  try{await addWebExpense(businessId,{date,supplier,amount,category,notes});setSupplier("");setAmount("");setNotes("");await onSaved();setOk("ההוצאה נשמרה בהצלחה.")}
-  catch(e){setError(errorText(e))}finally{setBusy(false)}
+  try{
+   if(expense){await editWebExpense(businessId,expense,{date,supplier,amount,category,notes});await onSaved();onCancel()}
+   else{await addWebExpense(businessId,{date,supplier,amount,category,notes});setSupplier("");setAmount("");setNotes("");await onSaved();setOk("ההוצאה נשמרה בהצלחה.")}
+  }catch(e){setError(e instanceof Error&&e.message==="EXPENSE_CHANGED"?"ההוצאה השתנתה מאז פתחת אותה. רענני את העמוד לפני עריכה נוספת.":errorText(e))}finally{setBusy(false)}
  }
- return <form className="editor" onSubmit={e=>void save(e)}><h3>הוצאה חדשה</h3>
+ return <form className="editor" onSubmit={e=>void save(e)}><h3>{expense?"עריכת הוצאה":"הוצאה חדשה"}</h3>
   {field("תאריך",<input type="date" required value={date} onChange={e=>setDate(e.target.value)}/>)}
   {field("ספק",<input required maxLength={160} value={supplier} onChange={e=>setSupplier(e.target.value)}/>)}
   {field("סכום בש״ח",<input type="text" inputMode="decimal" required placeholder="120.00" value={amount} onChange={e=>setAmount(e.target.value)}/>)}
   {field("קטגוריה",<input required maxLength={80} value={category} onChange={e=>setCategory(e.target.value)}/>)}
   {field("הערות",<textarea maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)}/>)}
-  <p className="small-note">אפשר לצרף צילום להוצאה לאחר שמירתה. שמירת הוצאה אינה יוצרת קבלה.</p>
+  <p className="small-note">{expense?"עריכת הפרטים שומרת את האסמכתה המצורפת. אפשר לצפות בה מכרטיס ההוצאה.":"אפשר לצרף צילום להוצאה לאחר שמירתה. שמירת הוצאה אינה יוצרת קבלה."}</p>
   {error?<p className="alert" role="alert">{error}</p>:null}{ok?<p role="status">{ok}</p>:null}
-  <button className="primary-button" disabled={busy||!businessId}>{busy?"שומרת…":"שמירת הוצאה"}</button></form>;
+  <div className="actions"><button className="primary-button" disabled={busy||!businessId}>{busy?"שומרת…":expense?"שמירת שינויים":"שמירת הוצאה"}</button>{expense?<button type="button" disabled={busy} onClick={onCancel}>ביטול עריכה</button>:null}</div></form>;
 }
 
 export function StudentPanel({businessId}:{businessId:string}){
