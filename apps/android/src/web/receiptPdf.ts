@@ -27,7 +27,13 @@ export async function createBrowserReceiptPdf(
  const row=(label:string,value:string)=>h(View,{style:{flexDirection:"row-reverse",justifyContent:"space-between",marginTop:7,borderBottom:"1pt solid #dfe7eb",paddingBottom:7}},
   text(label,{fontWeight:700}),text(value));
  const details=[business.address,business.phone,business.email].filter(Boolean).join(" · ");
+ const footer=h(View,{fixed:true,style:{position:"absolute",bottom:36,left:40,right:40,borderTop:"1pt solid #dfe7eb",paddingTop:10}},
+  text(`קבלה מספר ${receipt.receiptNumber}`,{fontSize:9}),
+  text(business.slogan??"",{fontSize:9}),text("מסמך זה הופק באופן דיגיטלי ונשמר במערכת MK Receipt Pro",{fontSize:9}),
+  text("קבלה דיגיטלית מאושרת",{fontSize:9,fontWeight:700}),
+  ...(business.taxStatus==="עוסק פטור"?[text("עוסק פטור אינו רשאי להוציא חשבונית מס.",{fontSize:9})]:[]));
  const doc=h(Document,{language:"he",title:`קבלה ${receipt.receiptNumber}`},h(Page,{size:"A4",style:{padding:40,paddingBottom:100,backgroundColor:"#ffffff"}},
+  footer,
   h(View,{style:{alignItems:"center",borderBottom:"3pt solid #4d76b8",paddingBottom:16}},
    ...(business.logoDataUrl?[h(Image,{src:business.logoDataUrl,style:{width:64,height:64,objectFit:"contain",marginBottom:5}})]:[]),
    text(business.businessName,{fontSize:22,fontWeight:700}),text(business.ownerName,{fontWeight:700}),
@@ -39,17 +45,16 @@ export async function createBrowserReceiptPdf(
   h(View,{style:{marginTop:18}},row("לכבוד",receipt.clientName),
    ...(receipt.clientPhone?[row("טלפון",receipt.clientPhone)]:[]),
    ...(receipt.clientEmail?[row("דוא״ל",receipt.clientEmail)]:[])),
-  h(View,{style:{marginTop:26}},row("תיאור",receipt.description),row("סכום שהתקבל",money(receipt.amountAgorot))),
+  h(View,{style:{marginTop:26}},
+   h(View,{style:{borderBottom:"1pt solid #dfe7eb",paddingBottom:7}},
+    text("תיאור",{fontWeight:700}),text(receipt.description,{marginTop:6})),
+   row("סכום שהתקבל",money(receipt.amountAgorot))),
   h(View,{style:{marginTop:26}},text("פרטי התשלום",{fontSize:13,fontWeight:700}),
    row("אמצעי תשלום",paymentLabels[receipt.paymentMethod]??receipt.paymentMethod),
    row("תאריך תשלום",date(receipt.paymentDate)),
    ...(receipt.referenceNumber?[row("אסמכתה",receipt.referenceNumber)]:[])),
-  h(View,{style:{marginTop:36,backgroundColor:"#4d76b8",padding:12}},
-   text(`סך הכול: ${money(receipt.amountAgorot)}`,{color:"#ffffff",fontSize:16,fontWeight:700})),
-  h(View,{style:{position:"absolute",bottom:36,left:40,right:40,borderTop:"1pt solid #dfe7eb",paddingTop:10}},
-   text(business.slogan??"",{fontSize:9}),text("מסמך זה הופק באופן דיגיטלי ונשמר במערכת MK Receipt Pro",{fontSize:9}),
-   text("קבלה דיגיטלית מאושרת",{fontSize:9,fontWeight:700}),
-   ...(business.taxStatus==="עוסק פטור"?[text("עוסק פטור אינו רשאי להוציא חשבונית מס.",{fontSize:9})]:[]))
+  h(View,{wrap:false,style:{marginTop:36,backgroundColor:"#4d76b8",padding:12}},
+   text(`סך הכול: ${money(receipt.amountAgorot)}`,{color:"#ffffff",fontSize:16,fontWeight:700}))
  ));
  const blob=await pdf(doc).toBlob();
  const bytes=new Uint8Array(await blob.arrayBuffer());

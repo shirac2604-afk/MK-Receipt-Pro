@@ -12,7 +12,8 @@
 
 ## Checks completed
 
-- `npm run check` and `npm run test:web`: 25 tests passed locally, including duplicate click, lost allocation response with the same UUID, uncertain issuance response, retrying PDF without issuing a second receipt, and a dummy logo embedded in the PDF.
+- `npm run check` and `npm run test:web`: 26 tests passed locally, including duplicate click, lost allocation response with the same UUID, uncertain issuance response, retrying PDF without issuing a second receipt, a dummy logo, and a long description spanning PDF pages.
+- A dummy Hebrew PDF was rendered and visually inspected as a single page and with a long description across two pages. The description label does not overlap the text, the total bar remains intact on one page, and the footer appears on both pages. This is a desktop rendering check, not an iPhone Safari or native-PDF comparison.
 - `npm run build:web` passed both with and without the enable flag. The enabled bundle is approximately 2.1 MB before compression; evaluate iPhone load and PDF rendering before release.
 - Test project metadata confirmed `receipts.reservation_id`, required sequence and reservation columns, authenticated execute privilege and anon denial on the new RPC.
 - In a transaction on the test project, a temporary dummy business, member, active subscription and browser device confirmed that two calls with the same reservation UUID return one number and advance the sequence once. The transaction was rolled back; business, receipt and reservation counts remained unchanged.
