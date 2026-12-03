@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   verify-existing-build:
@@ -49,6 +50,8 @@ jobs:
           NODE
       - name: Download, inspect and checksum the real APK
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p dist
           curl --fail --location --silent --show-error "$(cat apk-url.txt)" --output dist/MK-Receipt-Pro-Android-1.0.16.apk
@@ -65,7 +68,22 @@ jobs:
           set -e
           sed -n '1,35p' dist/APK-SIGNATURE.txt
           test "$signature_status" -eq 0
-          grep -Eiq 'Signer #1 certificate SHA-?256 digest:' dist/APK-SIGNATURE.txt
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' dist/APK-SIGNATURE.txt
+          grep -Eq '^V2 Signer: certificate SHA-256 digest: [[:xdigit:]]{64}$' dist/APK-SIGNATURE.txt
+          # Compare against the signed 1.0.15 upgrade that Shira previously received.
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15500708181/zip" > previous-artifact.zip
+          printf '%s  %s\n' '06245291e0f1ae9e5382f968f7fbf2bd8351d7e0044be183fac056192f28161c' previous-artifact.zip | sha256sum -c -
+          unzip -tq previous-artifact.zip
+          mkdir -p previous
+          unzip -q previous-artifact.zip -d previous
+          previous_apk="$(find previous -type f -name 'MK-Receipt-Pro-Android-1.0.15.apk' -print -quit)"
+          test -n "$previous_apk"
+          "$tools_dir/apksigner" verify --print-certs "$previous_apk" > previous-signature.txt
+          previous_cert="$(sed -n 's/^V2 Signer: certificate SHA-256 digest: //p' previous-signature.txt | head -n 1)"
+          current_cert="$(sed -n 's/^V2 Signer: certificate SHA-256 digest: //p' dist/APK-SIGNATURE.txt | head -n 1)"
+          test -n "$previous_cert"
+          test "$previous_cert" = "$current_cert"
+          echo 'Android update signing certificate matches the verified 1.0.15 upgrade.'
           sha256sum dist/MK-Receipt-Pro-Android-1.0.16.apk > dist/SHA256SUMS.txt
       - name: Upload verified signed APK and checksum
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
