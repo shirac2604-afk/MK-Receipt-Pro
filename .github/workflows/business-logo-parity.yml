@@ -1,0 +1,32 @@
+name: Business logo parity
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/business-logo-parity.yml
+      - apps/windows/apps/desktop/electron/main/SupabaseCloudService.ts
+      - apps/android/src/security/BusinessLogoScope.ts
+      - apps/android/src/services/BusinessBrandingService.ts
+      - apps/android/src/data/supabase/BusinessRepository.ts
+      - apps/android/src/web/receiptIssuanceSupabase.ts
+      - apps/android/scripts/test-web-business-logo.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  windows-logo-typecheck:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.13.1'
+          cache: npm
+          cache-dependency-path: apps/windows/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck

@@ -1,11 +1,14 @@
 import * as ImagePicker from "expo-image-picker";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {encode} from "base64-arraybuffer";
 import {supabase} from "../lib/supabase";
 import {assertTrustedSupabaseSignedUrl} from "../security/TrustedExternalUrl";
 import {ALLOWED_IMAGE_MIMES,decodeAndValidateImage,validateDecodedImage} from "../security/SafeImage";
+import {businessLogoLocation} from "../security/BusinessLogoScope";
 
 const BUCKET="business-branding";
 const MAX_LOGO_BYTES=5*1024*1024;
+const logoCacheKey=(businessId:string)=>`mk_business_logo_v1:${businessId}`;
 
 export interface PickedBusinessLogo{
   base64:string;
@@ -62,9 +65,10 @@ export async function uploadBusinessLogo(businessId:string,logo:PickedBusinessLo
   return storageKey;
 }
 
-export async function getBusinessLogoDataUrl(storageKey:string|null|undefined):Promise<string|null>{
+export async function getBusinessLogoDataUrl(storageKey:string|null|undefined,businessId:string):Promise<string|null>{
   if(!storageKey)return null;
-  const {data,error}=await supabase.storage.from(BUCKET).createSignedUrl(storageKey,300);
+  const location=businessLogoLocation(businessId,storageKey);
+  const {data,error}=await supabase.storage.from(location.bucket).createSignedUrl(location.key,300);
   if(error)throw error;
   const trustedUrl=assertTrustedSupabaseSignedUrl(data.signedUrl);
   const response=await fetch(trustedUrl,{redirect:"error"});
@@ -82,5 +86,22 @@ export async function getBusinessLogoDataUrl(storageKey:string|null|undefined):P
     if(code==="UNSUPPORTED_IMAGE_TYPE")throw new Error("UNSUPPORTED_BUSINESS_LOGO_TYPE");
     throw new Error("BUSINESS_LOGO_CONTENT_INVALID");
   }
-  return `data:${contentType};base64,${encode(buffer)}`;
+  const dataUrl=`data:${contentType};base64,${encode(buffer)}`;
+  // The fallback is scoped to the current business and its exact logo key.
+  try{await AsyncStorage.setItem(logoCacheKey(businessId),JSON.stringify({key:storageKey,dataUrl}))}catch{}
+  return dataUrl;
+}
+
+export async function getCachedBusinessLogoDataUrl(storageKey:string,businessId:string):Promise<string|null>{
+ try{
+  businessLogoLocation(businessId,storageKey);
+  const raw=await AsyncStorage.getItem(logoCacheKey(businessId));
+  if(!raw)return null;
+  const entry=JSON.parse(raw) as {key?:string;dataUrl?:string};
+  if(entry.key!==storageKey||typeof entry.dataUrl!=="string")return null;
+  const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(entry.dataUrl);
+  if(!match?.[1]||!match[2]||entry.dataUrl.length>7*1024*1024)return null;
+  decodeAndValidateImage(match[2],match[1],MAX_LOGO_BYTES);
+  return entry.dataUrl;
+ }catch{return null}
 }

@@ -56,8 +56,7 @@ async function businessProfile(businessId:string):Promise<ReceiptBusinessProfile
   .eq("id",businessId).single();
  if(error||!data)throw new Error("RECEIPT_BUSINESS_PROFILE_UNAVAILABLE");
  const logoKey=data.logo_storage_key;
- if(logoKey&&logoKey!==`${businessId}/logo`)throw new Error("INVALID_BUSINESS_LOGO_SCOPE");
- const sourceLogo=logoKey?await getBusinessLogoDataUrl(logoKey):null;
+ const sourceLogo=logoKey?await getBusinessLogoDataUrl(logoKey,businessId):null;
  const logoDataUrl=sourceLogo?await pdfSafeLogo(sourceLogo):null;
  return {businessName:data.business_name,ownerName:data.owner_name,businessNumber:data.business_number,taxStatus:data.tax_status,
   phone:data.phone,email:data.email,address:data.address,slogan:data.slogan,logoDataUrl};
