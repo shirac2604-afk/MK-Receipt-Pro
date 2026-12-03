@@ -29,6 +29,8 @@ jobs:
         run: npm run typecheck
       - name: Verify original receipt PDF upload and retry safety
         run: npx vitest run tests/receiptPdfImmutability.test.ts
+      - name: Verify logo storage and per-business cache isolation
+        run: npx vitest run tests/businessLogoParity.test.ts
       - name: Group lesson UI contract
         run: node scripts/verify-student-groups-v1.mjs
       - name: File capability hardening
