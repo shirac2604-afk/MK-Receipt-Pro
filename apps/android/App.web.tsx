@@ -6,7 +6,11 @@ import {archiveWebCustomer,attachWebExpenseFile} from "./src/web/writeModel";
 import {calculateYearSummary,selectReceiptPdfStorageKey} from "./src/web/accessPolicy";
 import {filterReceiptHistory,receiptHistoryTotals,receiptYears,type ReceiptStatusFilter,type ReceiptYearFilter} from "./src/web/receiptHistory";
 import {BackupPanel,CustomerForm,ExpenseForm,ReportsPanel,StudentPanel} from "./src/web/WebTools";
+import {WebReceiptIssuePanel} from "./src/web/WebReceiptIssuePanel";
 import "./src/web/mobile.css";
+
+// Opt in only after test-business issuance, PDF readback and iPhone recovery.
+const webReceiptIssuanceEnabled=process.env.EXPO_PUBLIC_ENABLE_WEB_RECEIPT_ISSUANCE==="true";
 
 type Page="home"|"receipts"|"expenses"|"customers"|"students"|"reports"|"backup";
 const empty:BusinessSnapshot={receipts:[],expenses:[],customers:[]};
@@ -122,7 +126,7 @@ export default function App(){
    <div className="page-heading"><div><h2>{{home:"סקירה",receipts:"קבלות",expenses:"הוצאות",customers:"לקוחות",students:"תלמידים",reports:"דוחות",backup:"גיבוי"}[page]}</h2><p>נתונים מעודכנים מהענן · {year}</p></div>
     <button className="refresh" disabled={loading||!businessId} onClick={()=>void refresh()}>{loading?"מעדכנים…":"רענון"}</button></div>
    {error?<p className="alert" role="alert">{error}</p>:null}
-   <p className="preview-notice">אפשר לצפות בקבלות ולנהל לקוחות, הוצאות, תלמידים ושיעורים. הפקת קבלות וביטולן עדיין זמינים בתוכנה ובאפליקציית Android בלבד. הדוחות באתר הם קבצים לניהול העסק, ואינם הגשה לרשות המסים.</p>
+   <p className="preview-notice">אפשר לצפות בקבלות ולנהל לקוחות, הוצאות, תלמידים ושיעורים. {webReceiptIssuanceEnabled?"הפקת קבלות זמינה בעסק שנבדק; ביטולן עדיין זמין בתוכנה ובאפליקציית Android בלבד.":"הפקת קבלות וביטולן עדיין זמינים בתוכנה ובאפליקציית Android בלבד."} הדוחות באתר הם קבצים לניהול העסק, ואינם הגשה לרשות המסים.</p>
    {page==="home"?<><div className="stat-grid">
     <article className="stat"><span>הכנסות השנה</span><strong>{money(totals.income)}</strong></article>
     <article className="stat"><span>הוצאות השנה</span><strong>{money(totals.spending)}</strong></article>
@@ -132,7 +136,7 @@ export default function App(){
     {latestReceipts.slice(0,4).map(row=><ReceiptCard key={`${businessId}:${row.id}`} row={row} businessId={businessId}/>)}
     {!latestReceipts.length?<p className="empty">אין קבלות להצגה בעסק הנבחר.</p>:null}</section></>:null}
    {(["receipts","expenses","customers"] as Page[]).includes(page)?<div className="search-box"><label htmlFor="search">חיפוש</label><input id="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="חיפוש ברשימה"/></div>:null}
-   {page==="receipts"?<><div className="receipt-filters">
+   {page==="receipts"?<>{webReceiptIssuanceEnabled&&businessId?<WebReceiptIssuePanel key={`${user.id}:${businessId}`} userId={user.id} businessId={businessId} customers={visibleData.customers} onSaved={refresh}/>:null}<div className="receipt-filters">
     <label>שנה <select value={receiptYear} onChange={e=>setReceiptYear(e.target.value==="all"?"all":Number(e.target.value))}><option value="all">כל השנים</option>{years.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
     <label>מצב <select value={receiptStatus} onChange={e=>setReceiptStatus(e.target.value as ReceiptStatusFilter)}><option value="all">הכול</option><option value="active">פעילות</option><option value="cancelled">מבוטלות</option></select></label>
    </div><p className="receipt-summary" role="status">{receipts.length} קבלות מוצגות · {receiptTotals.activeCount} פעילות בסך {money(receiptTotals.activeAmountAgorot)} · {receiptTotals.cancelledCount} מבוטלות</p>
