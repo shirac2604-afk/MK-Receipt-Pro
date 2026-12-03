@@ -778,14 +778,21 @@ export class SupabaseCloudService {
     const {data,error}=await this.client.from("businesses").select("*").eq("id",businessId).single();
     if(error)throw new Error(`CLOUD_BUSINESS_PROFILE_FAILED:${error.message}`);
     if(!data)return local;
-    let logoPath=local?.logoPath??null;
+    const brandingCacheRoot=path.join(this.userDataPath,"cloud","branding");
+    const cachedRelative=local?.logoPath?path.relative(brandingCacheRoot,local.logoPath):null;
+    const isCloudCache=cachedRelative!==null&&cachedRelative!==""&&!cachedRelative.startsWith("..")&&!path.isAbsolute(cachedRelative);
+    let logoPath=local?.id===businessId&&(!isCloudCache||path.dirname(cachedRelative??"")===businessId)?local.logoPath:null;
     const logoKey=data.logo_storage_key?String(data.logo_storage_key):null;
     if(logoKey){
       try{
-        const {data:file,error:fileError}=await this.client.storage.from("business-assets").download(logoKey);
+        const bucket=logoKey===`${businessId}/logo`?"business-branding":
+          new RegExp(`^${businessId}/branding/logo\\.(?:png|jpe?g|webp)$`,"i").test(logoKey)?"business-assets":null;
+        if(!bucket)throw new Error("INVALID_BUSINESS_LOGO_SCOPE");
+        const {data:file,error:fileError}=await this.client.storage.from(bucket).download(logoKey);
         if(!fileError&&file){
-          const ext=path.extname(logoKey)||".png";
-          const target=path.join(this.userDataPath,"cloud","branding",`business-logo${ext}`);
+          if(file.size>5*1024*1024)throw new Error("BUSINESS_LOGO_TOO_LARGE");
+          const ext=path.extname(logoKey)||({"image/jpeg":".jpg","image/webp":".webp"} as Record<string,string>)[file.type]||".png";
+          const target=path.join(brandingCacheRoot,businessId,`business-logo${ext}`);
           fs.mkdirSync(path.dirname(target),{recursive:true});
           fs.writeFileSync(target,Buffer.from(await file.arrayBuffer()));
           logoPath=target;
