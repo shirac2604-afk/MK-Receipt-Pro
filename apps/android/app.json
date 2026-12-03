@@ -3,7 +3,7 @@
     "name": "MK Receipt Pro",
     "slug": "mk-receipt-pro-android",
     "scheme": "mkreceiptpro",
-    "version": "1.0.15",
+    "version": "1.0.16",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "web": {
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "il.mkreceiptpro.android",
-      "versionCode": 15,
+      "versionCode": 16,
       "permissions": [
         "CAMERA",
         "READ_CALENDAR",
