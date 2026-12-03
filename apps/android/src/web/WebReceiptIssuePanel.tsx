@@ -28,7 +28,12 @@ export function WebReceiptIssuePanel({userId,businessId,customers,onSaved}:{user
   if(action!=="recover"&&!window.confirm("הפקת קבלה מקצה מספר שאי אפשר למחוק. בדקי את פרטי הלקוח, התשלום והסכום לפני אישור."))return;
   setBusy(true);setError("");setReady(null);
   try{
-   const {receipt,pdfKey}=action==="start"?await flow.start(form):action==="resume"?await flow.resume(form):await flow.recover();
+   if(!navigator.locks?.request)throw new Error("BROWSER_LOCKS_UNAVAILABLE");
+   const result=await navigator.locks.request(`mk-receipt-issue:${userId}:${businessId}`,{mode:"exclusive",ifAvailable:true},lock=>{
+    if(!lock)throw new Error("RECEIPT_ISSUE_IN_PROGRESS");
+    return action==="start"?flow.start(form):action==="resume"?flow.resume(form):flow.recover();
+   });
+   const {receipt,pdfKey}=result;
    setIssuedNumber(receipt.receiptNumber);setForm(blank());
    const row:WebReceipt={id:receipt.id,receipt_number:receipt.receiptNumber,payment_date:receipt.paymentDate,
     client_name:receipt.clientName,description:receipt.description,amount_agorot:receipt.amountAgorot,status:receipt.status,

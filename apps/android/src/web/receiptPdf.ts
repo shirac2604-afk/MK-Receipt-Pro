@@ -1,5 +1,5 @@
 import React from "react";
-import {Document,Font,Page,Text,View,pdf} from "@react-pdf/renderer";
+import {Document,Font,Image,Page,Text,View,pdf} from "@react-pdf/renderer";
 import type {Receipt} from "../domain/types";
 import type {ReceiptBusinessProfile} from "../services/ReceiptPdfService";
 
@@ -8,6 +8,7 @@ const regularFont="/fonts/rubik-hebrew-400-normal.woff";
 const boldFont="/fonts/rubik-hebrew-700-normal.woff";
 const money=(agorot:number)=>new Intl.NumberFormat("he-IL",{style:"currency",currency:"ILS",minimumFractionDigits:2}).format(agorot/100);
 const date=(iso:string)=>new Intl.DateTimeFormat("he-IL",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(`${iso.slice(0,10)}T12:00:00`));
+const dateTime=(iso:string)=>new Intl.DateTimeFormat("he-IL",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).format(new Date(iso));
 const paymentLabels:Record<string,string>={cash:"מזומן",bank_transfer:"העברה בנקאית",bit:"Bit",paybox:"PayBox"};
 
 // A browser PDF must provide actual bytes for the guarded Storage upload.
@@ -18,6 +19,7 @@ export async function createBrowserReceiptPdf(
 ):Promise<Uint8Array>{
  if(receipt.status!=="active"||!Number.isSafeInteger(receipt.receiptNumber)||receipt.receiptNumber<=0||
     !Number.isSafeInteger(receipt.amountAgorot)||receipt.amountAgorot<=0)throw new Error("INVALID_RECEIPT_PDF_INPUT");
+ if(business.logoDataUrl&&!/^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(business.logoDataUrl))throw new Error("INVALID_BUSINESS_LOGO_DATA");
  Font.register({family:"MK-Rubik-Hebrew",fonts:[{src:fonts.regular,fontWeight:400},{src:fonts.bold,fontWeight:700}]});
  const h=React.createElement;
  const right={fontFamily:"MK-Rubik-Hebrew",direction:"rtl" as const,textAlign:"right" as const,color:blue};
@@ -25,12 +27,15 @@ export async function createBrowserReceiptPdf(
  const row=(label:string,value:string)=>h(View,{style:{flexDirection:"row-reverse",justifyContent:"space-between",marginTop:7,borderBottom:"1pt solid #dfe7eb",paddingBottom:7}},
   text(label,{fontWeight:700}),text(value));
  const details=[business.address,business.phone,business.email].filter(Boolean).join(" · ");
- const doc=h(Document,{language:"he",title:`קבלה ${receipt.receiptNumber}`},h(Page,{size:"A4",style:{padding:40,backgroundColor:"#ffffff"}},
+ const doc=h(Document,{language:"he",title:`קבלה ${receipt.receiptNumber}`},h(Page,{size:"A4",style:{padding:40,paddingBottom:100,backgroundColor:"#ffffff"}},
   h(View,{style:{alignItems:"center",borderBottom:"3pt solid #4d76b8",paddingBottom:16}},
+   ...(business.logoDataUrl?[h(Image,{src:business.logoDataUrl,style:{width:64,height:64,objectFit:"contain",marginBottom:5}})]:[]),
    text(business.businessName,{fontSize:22,fontWeight:700}),text(business.ownerName,{fontWeight:700}),
    text(business.taxStatus,{fontSize:9}),text(`מספר עסק: ${business.businessNumber}`,{fontSize:9}),
    ...(details?[text(details,{fontSize:9})]:[])),
-  h(View,{style:{marginTop:26}},text(`קבלה מספר ${receipt.receiptNumber}`,{fontSize:20,fontWeight:700}),text(`תאריך הפקה: ${date(receipt.issuedAt)}`)),
+  h(View,{style:{marginTop:26}},text(`קבלה מספר ${receipt.receiptNumber}`,{fontSize:20,fontWeight:700}),
+   text(`תאריך הפקה: ${dateTime(receipt.issuedAt)}`),
+   ...(business.taxStatus==="עוסק פטור"?[text("מסמך תקבול לעוסק פטור",{fontSize:9})]:[])),
   h(View,{style:{marginTop:18}},row("לכבוד",receipt.clientName),
    ...(receipt.clientPhone?[row("טלפון",receipt.clientPhone)]:[]),
    ...(receipt.clientEmail?[row("דוא״ל",receipt.clientEmail)]:[])),
@@ -42,7 +47,9 @@ export async function createBrowserReceiptPdf(
   h(View,{style:{marginTop:36,backgroundColor:"#4d76b8",padding:12}},
    text(`סך הכול: ${money(receipt.amountAgorot)}`,{color:"#ffffff",fontSize:16,fontWeight:700})),
   h(View,{style:{position:"absolute",bottom:36,left:40,right:40,borderTop:"1pt solid #dfe7eb",paddingTop:10}},
-   text(business.slogan??"",{fontSize:9}),text("מסמך ממוחשב שהופק על ידי MK Receipt Pro",{fontSize:9}))
+   text(business.slogan??"",{fontSize:9}),text("מסמך זה הופק באופן דיגיטלי ונשמר במערכת MK Receipt Pro",{fontSize:9}),
+   text("קבלה דיגיטלית מאושרת",{fontSize:9,fontWeight:700}),
+   ...(business.taxStatus==="עוסק פטור"?[text("עוסק פטור אינו רשאי להוציא חשבונית מס.",{fontSize:9})]:[]))
  ));
  const blob=await pdf(doc).toBlob();
  const bytes=new Uint8Array(await blob.arrayBuffer());

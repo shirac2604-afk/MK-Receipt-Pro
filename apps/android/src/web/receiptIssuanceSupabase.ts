@@ -1,6 +1,7 @@
 import {supabase} from "../lib/supabase";
 import type {PaymentMethod,Receipt} from "../domain/types";
 import type {ReceiptBusinessProfile} from "../services/ReceiptPdfService";
+import {getBusinessLogoDataUrl} from "../services/BusinessBrandingService";
 import {validDate,validEmail,validPhone} from "../securityValidation";
 import {assertBusinessAccess,parsePositiveAgorot} from "./writeModel";
 import {registerBrowserDevice} from "./browserDevice";
@@ -26,13 +27,40 @@ function mapReceipt(row:any):Receipt{
  return {id:row.id,receiptNumber:Number(row.receipt_number),issuedAt:row.issued_at,paymentDate:row.payment_date,clientName:row.client_name,clientPhone:row.client_phone,clientEmail:row.client_email,description:row.description,amountAgorot:Number(row.amount_agorot),paymentMethod:row.payment_method,status:row.status,referenceNumber:row.reference_number,originalPdfPath:row.pdf_storage_key};
 }
 
+async function pdfSafeLogo(dataUrl:string):Promise<string>{
+ if(!dataUrl.startsWith("data:image/webp;base64,"))return dataUrl;
+ // react-pdf embeds PNG/JPEG; convert a validated WebP logo before reserving
+ // a number so a browser without WebP support cannot issue a PDF-less receipt.
+ return new Promise((resolve,reject)=>{
+  const image=new Image();
+  image.onerror=()=>reject(new Error("BUSINESS_LOGO_PDF_UNAVAILABLE"));
+  image.onload=()=>{
+   try{
+    if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth>4096||image.naturalHeight>4096)
+     throw new Error("BUSINESS_LOGO_PDF_UNAVAILABLE");
+    const canvas=document.createElement("canvas");canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+    const context=canvas.getContext("2d");if(!context)throw new Error("BUSINESS_LOGO_PDF_UNAVAILABLE");
+    context.drawImage(image,0,0);
+    const png=canvas.toDataURL("image/png");
+    if(png.length>8*1024*1024)throw new Error("BUSINESS_LOGO_PDF_UNAVAILABLE");
+    resolve(png);
+   }catch{reject(new Error("BUSINESS_LOGO_PDF_UNAVAILABLE"))}
+  };
+  image.src=dataUrl;
+ });
+}
+
 async function businessProfile(businessId:string):Promise<ReceiptBusinessProfile>{
  await assertBusinessAccess(businessId);
- const {data,error}=await supabase.from("businesses").select("business_name,owner_name,business_number,tax_status,phone,email,address,slogan")
+ const {data,error}=await supabase.from("businesses").select("business_name,owner_name,business_number,tax_status,phone,email,address,slogan,logo_storage_key")
   .eq("id",businessId).single();
  if(error||!data)throw new Error("RECEIPT_BUSINESS_PROFILE_UNAVAILABLE");
+ const logoKey=data.logo_storage_key;
+ if(logoKey&&logoKey!==`${businessId}/logo`)throw new Error("INVALID_BUSINESS_LOGO_SCOPE");
+ const sourceLogo=logoKey?await getBusinessLogoDataUrl(logoKey):null;
+ const logoDataUrl=sourceLogo?await pdfSafeLogo(sourceLogo):null;
  return {businessName:data.business_name,ownerName:data.owner_name,businessNumber:data.business_number,taxStatus:data.tax_status,
-  phone:data.phone,email:data.email,address:data.address,slogan:data.slogan};
+  phone:data.phone,email:data.email,address:data.address,slogan:data.slogan,logoDataUrl};
 }
 
 // The local marker is scoped to both the authenticated account and business;
@@ -66,8 +94,15 @@ export function browserReceiptIssueFlow(userId:string,businessId:string,storage:
  };
  return new BrowserReceiptIssueFlow<WebReceiptInput>(store,{
   async prepare(input){
-   validateWebReceiptInput(input);
-   await businessProfile(businessId);
+   const clean=validateWebReceiptInput(input);
+   const profile=await businessProfile(businessId);
+   // Check fonts, business logo and PDF rendering before consuming a number.
+   // This PDF stays in memory and is never uploaded as a numbered document.
+   await createBrowserReceiptPdf({id:"preflight",receiptNumber:1,status:"active",
+    issuedAt:new Date().toISOString(),paymentDate:clean.paymentDate,
+    clientName:clean.clientName,clientPhone:clean.clientPhone,clientEmail:clean.clientEmail,
+    description:clean.description,amountAgorot:clean.amountAgorot,
+    paymentMethod:clean.paymentMethod,referenceNumber:clean.referenceNumber},profile);
    deviceId=await registerBrowserDevice(businessId);
   },
   newReservationId:()=>crypto.randomUUID(),
