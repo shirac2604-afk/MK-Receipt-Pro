@@ -2,7 +2,8 @@ name: Android 1.0.15 signed upgrade APK
 
 on:
   push:
-    branches: [main]
+    # Historical release; newer main versions use their own signed workflow.
+    branches: [release/android-1.0.15]
     paths:
       - apps/android/app.json
       - apps/android/package.json
