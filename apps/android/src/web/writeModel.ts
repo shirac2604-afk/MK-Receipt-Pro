@@ -62,6 +62,20 @@ export async function addWebExpense(businessId:string,input:{date:string;supplie
   if(error)throw new Error("SAVE_FAILED");
 }
 
+export async function editWebExpense(businessId:string,expense:{id:string;updated_at:string},input:{date:string;supplier:string;amount:string;category:string;notes:string}){
+  const supplier=input.supplier.trim(),category=input.category.trim(),notes=input.notes.trim();
+  if(!validDate(input.date)||supplier.length<1||supplier.length>160||category.length<1||category.length>80||notes.length>2000)throw new Error("INVALID_INPUT");
+  const amount=parsePositiveAgorot(input.amount);
+  await assertBusinessAccess(businessId);
+  // Compare the version shown in the editor and update only editable fields.
+  // This leaves an existing attachment and its Storage object untouched.
+  const {data,error}=await supabase.from("expenses")
+    .update({expense_date:input.date,supplier_name:supplier,amount_agorot:amount,category,notes:notes||null,updated_at:new Date().toISOString()})
+    .eq("business_id",businessId).eq("id",expense.id).eq("updated_at",expense.updated_at).select("id").maybeSingle();
+  if(error)throw new Error("SAVE_FAILED");
+  if(!data)throw new Error("EXPENSE_CHANGED");
+}
+
 export async function attachWebExpenseFile(businessId:string,expenseId:string,file:File){
   if(file.name.length>180||!file.name)throw new Error("ATTACHMENT_INVALID");
   if(file.size<=0||file.size>MAX_EXPENSE_ATTACHMENT_BYTES)throw new Error("ATTACHMENT_TOO_LARGE");

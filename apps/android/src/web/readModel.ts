@@ -4,7 +4,7 @@ import {belongsToBusiness,selectReceiptPdfStorageKey} from "./accessPolicy";
 
 export type WebBusiness={id:string;name:string;role:string};
 export type WebReceipt={id:string;receipt_number:number;payment_date:string;client_name:string;description:string;amount_agorot:number;status:string;pdf_storage_key:string|null;cancellation_pdf_storage_key:string|null};
-export type WebExpense={id:string;expense_date:string;supplier_name:string;category:string;amount_agorot:number;attachment_storage_key:string|null;attachment_original_name:string|null};
+export type WebExpense={id:string;expense_date:string;supplier_name:string;category:string;amount_agorot:number;notes:string|null;updated_at:string;attachment_storage_key:string|null;attachment_original_name:string|null};
 export type WebCustomer={id:string;display_name:string;phone:string|null;email:string|null};
 export type BusinessSnapshot={receipts:WebReceipt[];expenses:WebExpense[];customers:WebCustomer[]};
 
@@ -42,7 +42,7 @@ export async function readBusinessSnapshot(businessId:string):Promise<BusinessSn
       .select("id,receipt_number,payment_date,client_name,description,amount_agorot,status,pdf_storage_key,cancellation_pdf_storage_key")
       .eq("business_id",businessId).order("id").range(from,to)),
     allPages<WebExpense>((from,to)=>supabase.from("expenses")
-      .select("id,expense_date,supplier_name,category,amount_agorot,attachment_storage_key,attachment_original_name")
+      .select("id,expense_date,supplier_name,category,amount_agorot,notes,updated_at,attachment_storage_key,attachment_original_name")
       .eq("business_id",businessId).order("id").range(from,to)),
     allPages<WebCustomer>((from,to)=>supabase.from("customers")
       .select("id,display_name,phone,email")
