@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState} from "react";
+import React,{useCallback,useEffect,useRef,useState} from "react";
 import {
  Alert,FlatList,Linking,Pressable,RefreshControl,StyleSheet,Text,TextInput,View
 } from "react-native";
@@ -20,6 +20,7 @@ export default function ExpensesScreen(){
  const repo=useLiveDataRepository();
  const {businessId}=useBusiness();
  const [items,setItems]=useState<Expense[]>([]);
+ const [editing,setEditing]=useState<Expense|null>(null);
  const [date,setDate]=useState(today());
  const [supplier,setSupplier]=useState("");
  const [amount,setAmount]=useState("");
@@ -27,16 +28,28 @@ export default function ExpensesScreen(){
  const [notes,setNotes]=useState("");
  const [attachment,setAttachment]=useState<PickedAttachment|null>(null);
  const [loading,setLoading]=useState(false);
+ const loadGeneration=useRef(0);
 
  const load=useCallback(async()=>{
    if(!repo)return;
+   const request=++loadGeneration.current;
    setLoading(true);
-   try{setItems(await repo.expenses())}
-   catch(e){Alert.alert("טעינת הוצאות נכשלה",e instanceof Error?e.message:"שגיאה לא ידועה")}
-   finally{setLoading(false)}
+   try{const rows=await repo.expenses();if(request===loadGeneration.current)setItems(rows)}
+   catch(e){if(request===loadGeneration.current)Alert.alert("טעינת הוצאות נכשלה",e instanceof Error?e.message:"שגיאה לא ידועה")}
+   finally{if(request===loadGeneration.current)setLoading(false)}
  },[repo]);
 
+ useEffect(()=>{++loadGeneration.current;setItems([]);setLoading(false);setEditing(null);setAttachment(null)},[businessId]);
  useEffect(()=>{void load()},[load]);
+
+ function beginEdit(item:Expense){
+   setEditing(item);setDate(item.expenseDate);setSupplier(item.supplierName);
+   setAmount(String(item.amountAgorot/100));setCategory(item.category);setNotes(item.notes??"");
+   setAttachment(null);
+ }
+ function cancelEdit(){
+   setEditing(null);setSupplier("");setAmount("");setNotes("");setCategory("אחר");setDate(today());setAttachment(null);
+ }
 
  async function chooseCamera(){
    try{setAttachment(await takeExpensePhoto())}
@@ -54,7 +67,7 @@ export default function ExpensesScreen(){
  async function add(){
    if(!repo||!businessId)return;
    const value=Math.round(Number(amount.replace(",","."))*100);
-   if(!supplier.trim()||!Number.isFinite(value)||value<=0){
+   if(!supplier.trim()||!Number.isSafeInteger(value)||value<=0||value>100_000_000){
      Alert.alert("חסרים פרטים","יש להזין ספק וסכום תקין.");return;
    }
    if(supplier.trim().length>160){Alert.alert("שם ספק ארוך מדי","שם ספק יכול להכיל עד 160 תווים.");return}
@@ -63,6 +76,12 @@ export default function ExpensesScreen(){
    if(notes.length>2000){Alert.alert("הערה ארוכה מדי","הערה יכולה להכיל עד 2000 תווים.");return}
    setLoading(true);
    try{
+     if(editing){
+       await repo.updateExpense(editing,{
+         expenseDate:date,supplierName:supplier,amountAgorot:value,category,notes
+       });
+       cancelEdit();await load();return;
+     }
      const created=await repo.addExpense({
        expenseDate:date,supplierName:supplier,amountAgorot:value,category,notes
      });
@@ -79,10 +98,10 @@ export default function ExpensesScreen(){
        }
      }
 
-     setSupplier("");setAmount("");setNotes("");setCategory("אחר");setDate(today());setAttachment(null);
+     cancelEdit();
      await load();
    }catch(e){
-     Alert.alert("שמירת הוצאה נכשלה",e instanceof Error?e.message:"שגיאה לא ידועה");
+     Alert.alert("שמירת הוצאה נכשלה",e instanceof Error&&e.message==="EXPENSE_CHANGED"?"ההוצאה השתנתה במכשיר אחר. רענני את הרשימה ונסי שוב.":e instanceof Error?e.message:"שגיאה לא ידועה");
    }finally{setLoading(false)}
  }
 
@@ -101,14 +120,14 @@ export default function ExpensesScreen(){
    <Text style={s.subtitle}>הוצאות ואסמכתאות משותפות ל־Windows ול־Android</Text>
 
    <View style={s.card}>
-     <Text style={s.cardTitle}>הוצאה חדשה</Text>
+     <Text style={s.cardTitle}>{editing?"עריכת הוצאה":"הוצאה חדשה"}</Text>
      <TextInput style={s.input} value={date} onChangeText={v=>setDate(sanitizeDate(v))} maxLength={10} keyboardType="number-pad" placeholder="YYYY-MM-DD" textAlign="right"/>
      <TextInput style={s.input} value={supplier} onChangeText={v=>setSupplier(v.slice(0,160))} maxLength={160} placeholder="שם ספק" textAlign="right"/>
      <TextInput style={s.input} value={amount} onChangeText={v=>setAmount(sanitizeMoney(v))} maxLength={13} placeholder="סכום בשקלים" keyboardType="decimal-pad" textAlign="right"/>
      <TextInput style={s.input} value={category} onChangeText={v=>setCategory(v.slice(0,80))} maxLength={80} placeholder="קטגוריה" textAlign="right"/>
      <TextInput style={[s.input,{minHeight:70}]} value={notes} onChangeText={v=>setNotes(v.slice(0,2000))} maxLength={2000} placeholder="הערות" multiline textAlign="right"/>
 
-     <View style={s.attachmentActions}>
+     {!editing?<View style={s.attachmentActions}>
        <Pressable style={s.attachButton} onPress={()=>void chooseCamera()}>
          <Ionicons name="camera-outline" size={20} color={theme.primary}/>
          <Text style={s.attachText}>צילום אסמכתא</Text>
@@ -121,7 +140,7 @@ export default function ExpensesScreen(){
          <Ionicons name="document-text-outline" size={20} color={theme.primary}/>
          <Text style={s.attachText}>קובץ PDF</Text>
        </Pressable>
-     </View>
+     </View>:<Text style={s.subtitle}>האסמכתה המצורפת תישמר ללא שינוי.</Text>}
 
      {attachment?<View style={s.selected}>
        <Ionicons name="checkmark-circle" size={20} color={theme.primary}/>
@@ -130,8 +149,9 @@ export default function ExpensesScreen(){
      </View>:null}
 
      <Pressable style={s.button} disabled={!repo||loading} onPress={()=>void add()}>
-       <Text style={s.buttonText}>שמירת הוצאה</Text>
+       <Text style={s.buttonText}>{editing?"שמירת שינויים":"שמירת הוצאה"}</Text>
      </Pressable>
+     {editing?<Pressable disabled={loading} onPress={cancelEdit} accessibilityRole="button"><Text style={s.remove}>ביטול עריכה</Text></Pressable>:null}
    </View>
 
    <FlatList
@@ -142,6 +162,7 @@ export default function ExpensesScreen(){
      ListEmptyComponent={<Text style={s.empty}>עדיין אין הוצאות</Text>}
      renderItem={({item})=><View style={s.item}>
        <Text style={s.itemTitle}>{item.supplierName}</Text>
+       <Pressable onPress={()=>beginEdit(item)} accessibilityRole="button" accessibilityLabel={`עריכת הוצאה של ${item.supplierName}`}><Text style={s.editAction}>עריכת הוצאה</Text></Pressable>
        <Text style={s.itemText}>{item.expenseDate} · {item.category}</Text>
        <Text style={s.amount}>₪ {(item.amountAgorot/100).toFixed(2)}</Text>
        {item.notes?<Text style={s.itemText}>{item.notes}</Text>:null}
@@ -169,6 +190,7 @@ const s=StyleSheet.create({
  selected:{flexDirection:"row",alignItems:"center",gap:6,backgroundColor:"#F8FAFC",borderRadius:12,padding:10},
  selectedText:{flex:1,color:theme.text,fontSize:12,textAlign:"right"},
  remove:{color:theme.danger,fontWeight:"700"},
+ editAction:{color:theme.primary,fontWeight:"700",textAlign:"right",paddingVertical:8},
  list:{gap:10,paddingVertical:14,paddingBottom:100},
  item:{backgroundColor:"#fff",borderRadius:16,padding:15,borderWidth:1,borderColor:theme.border},
  itemTitle:{fontSize:16,fontWeight:"800",color:theme.text,textAlign:"right"},
