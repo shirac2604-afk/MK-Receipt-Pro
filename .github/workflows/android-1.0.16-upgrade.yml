@@ -85,7 +85,8 @@ jobs:
           tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           test -x "$tools_dir/aapt"
           test -x "$tools_dir/apksigner"
-          "$tools_dir/aapt" dump badging dist/MK-Receipt-Pro-Android-1.0.16.apk | grep -q "^package: name='il.mkreceiptpro.android' "
+          "$tools_dir/aapt" dump badging dist/MK-Receipt-Pro-Android-1.0.16.apk > dist/APK-BADGING.txt
+          grep -q "^package: name='il.mkreceiptpro.android' " dist/APK-BADGING.txt
           "$tools_dir/apksigner" verify --print-certs dist/MK-Receipt-Pro-Android-1.0.16.apk > dist/APK-SIGNATURE.txt
           grep -q 'Signer #1 certificate SHA-256 digest:' dist/APK-SIGNATURE.txt
           sha256sum dist/MK-Receipt-Pro-Android-1.0.16.apk > dist/SHA256SUMS.txt
