@@ -1,0 +1,77 @@
+name: Verify existing Android 1.0.16 signed upgrade APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/android-1.0.16-verify-existing.yml
+
+permissions:
+  contents: read
+
+jobs:
+  verify-existing-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: apps/android
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EAS_NO_VCS: "1"
+      CI: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.13.1"
+      - name: Verify release identity and EAS access
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node -e 'const a=require("./app.json").expo;if(a.version!=="1.0.16"||a.android.package!=="il.mkreceiptpro.android")process.exit(1)'
+          test -n "$EXPO_TOKEN"
+      - name: Read the one finished EAS build without rebuilding
+        run: |
+          npx eas-cli@22.2.0 init --account shirac --non-interactive
+          npx eas-cli@22.2.0 build:list --platform android --status finished --app-version 1.0.16 --app-build-version 32 --limit 10 --json > build-list.json
+          node - <<'NODE'
+          const fs=require('fs');
+          const builds=JSON.parse(fs.readFileSync('build-list.json','utf8'));
+          const build=builds.find(item=>item.id==='3157d3de-2c05-404c-93e3-9ef87ecf9202');
+          if(!build||build.status!=='FINISHED'||build.appVersion!=='1.0.16'||
+            Number(build.appBuildVersion)!==32||!/^https:\/\//.test(build.artifacts?.buildUrl??'')){
+            throw new Error('The exact finished Android 1.0.16 build is unavailable');
+          }
+          fs.writeFileSync('apk-url.txt',build.artifacts.buildUrl);
+          console.log('Verifying EAS build',build.id,'versionCode',build.appBuildVersion);
+          NODE
+      - name: Download, inspect and checksum the real APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          curl --fail --location --silent --show-error "$(cat apk-url.txt)" --output dist/MK-Receipt-Pro-Android-1.0.16.apk
+          test "$(wc -c < dist/MK-Receipt-Pro-Android-1.0.16.apk)" -gt 10000000
+          unzip -tq dist/MK-Receipt-Pro-Android-1.0.16.apk
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$tools_dir/aapt"
+          test -x "$tools_dir/apksigner"
+          "$tools_dir/aapt" dump badging dist/MK-Receipt-Pro-Android-1.0.16.apk > dist/APK-BADGING.txt
+          grep -q "^package: name='il.mkreceiptpro.android' versionCode='32' " dist/APK-BADGING.txt
+          set +e
+          "$tools_dir/apksigner" verify --verbose --print-certs dist/MK-Receipt-Pro-Android-1.0.16.apk > dist/APK-SIGNATURE.txt 2>&1
+          signature_status=$?
+          set -e
+          sed -n '1,35p' dist/APK-SIGNATURE.txt
+          test "$signature_status" -eq 0
+          grep -Eiq 'Signer #1 certificate SHA-?256 digest:' dist/APK-SIGNATURE.txt
+          sha256sum dist/MK-Receipt-Pro-Android-1.0.16.apk > dist/SHA256SUMS.txt
+      - name: Upload verified signed APK and checksum
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: MK-Receipt-Pro-Android-1.0.16-verified
+          path: |
+            apps/android/dist/MK-Receipt-Pro-Android-1.0.16.apk
+            apps/android/dist/SHA256SUMS.txt
+            apps/android/dist/APK-SIGNATURE.txt
+          if-no-files-found: error
+          retention-days: 14
