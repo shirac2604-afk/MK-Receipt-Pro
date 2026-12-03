@@ -29,15 +29,17 @@ export default function ExpensesScreen(){
  const [attachment,setAttachment]=useState<PickedAttachment|null>(null);
  const [loading,setLoading]=useState(false);
  const loadGeneration=useRef(0);
+ const activeBusiness=useRef(businessId);
+ activeBusiness.current=businessId;
 
  const load=useCallback(async()=>{
-   if(!repo)return;
+   if(!repo||activeBusiness.current!==businessId)return;
    const request=++loadGeneration.current;
    setLoading(true);
-   try{const rows=await repo.expenses();if(request===loadGeneration.current)setItems(rows)}
-   catch(e){if(request===loadGeneration.current)Alert.alert("טעינת הוצאות נכשלה",e instanceof Error?e.message:"שגיאה לא ידועה")}
-   finally{if(request===loadGeneration.current)setLoading(false)}
- },[repo]);
+   try{const rows=await repo.expenses();if(request===loadGeneration.current&&activeBusiness.current===businessId)setItems(rows)}
+   catch(e){if(request===loadGeneration.current&&activeBusiness.current===businessId)Alert.alert("טעינת הוצאות נכשלה",e instanceof Error?e.message:"שגיאה לא ידועה")}
+   finally{if(request===loadGeneration.current&&activeBusiness.current===businessId)setLoading(false)}
+ },[repo,businessId]);
 
  useEffect(()=>{++loadGeneration.current;setItems([]);setLoading(false);setEditing(null);setAttachment(null)},[businessId]);
  useEffect(()=>{void load()},[load]);
@@ -66,6 +68,7 @@ export default function ExpensesScreen(){
 
  async function add(){
    if(!repo||!businessId)return;
+   const currentBusiness=businessId;
    const value=Math.round(Number(amount.replace(",","."))*100);
    if(!supplier.trim()||!Number.isSafeInteger(value)||value<=0||value>100_000_000){
      Alert.alert("חסרים פרטים","יש להזין ספק וסכום תקין.");return;
@@ -80,7 +83,8 @@ export default function ExpensesScreen(){
        await repo.updateExpense(editing,{
          expenseDate:date,supplierName:supplier,amountAgorot:value,category,notes
        });
-       cancelEdit();await load();return;
+       if(activeBusiness.current===currentBusiness){cancelEdit();await load()}
+       return;
      }
      const created=await repo.addExpense({
        expenseDate:date,supplierName:supplier,amountAgorot:value,category,notes
@@ -98,11 +102,10 @@ export default function ExpensesScreen(){
        }
      }
 
-     cancelEdit();
-     await load();
+     if(activeBusiness.current===currentBusiness){cancelEdit();await load()}
    }catch(e){
-     Alert.alert("שמירת הוצאה נכשלה",e instanceof Error&&e.message==="EXPENSE_CHANGED"?"ההוצאה השתנתה במכשיר אחר. רענני את הרשימה ונסי שוב.":e instanceof Error?e.message:"שגיאה לא ידועה");
-   }finally{setLoading(false)}
+     if(activeBusiness.current===currentBusiness)Alert.alert("שמירת הוצאה נכשלה",e instanceof Error&&e.message==="EXPENSE_CHANGED"?"ההוצאה השתנתה במכשיר אחר. רענני את הרשימה ונסי שוב.":e instanceof Error?e.message:"שגיאה לא ידועה");
+   }finally{if(activeBusiness.current===currentBusiness)setLoading(false)}
  }
 
  async function openAttachment(item:Expense){
