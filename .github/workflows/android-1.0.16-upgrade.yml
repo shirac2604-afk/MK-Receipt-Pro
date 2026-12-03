@@ -51,6 +51,8 @@ jobs:
           }
           NODE
           npm run release:check
+      - name: Verify tenant-scoped expense editing
+        run: node --test scripts/test-expense-edit.mjs
       - name: Require existing Expo signing credentials
         shell: bash
         run: |
