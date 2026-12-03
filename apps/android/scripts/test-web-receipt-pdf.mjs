@@ -21,3 +21,17 @@ test("PDF renderer rejects cancelled receipts and invalid amounts before generat
  await assert.rejects(createBrowserReceiptPdf({...receipt,status:"cancelled"},business,fonts),/INVALID_RECEIPT_PDF_INPUT/);
  await assert.rejects(createBrowserReceiptPdf({...receipt,amountAgorot:0},business,fonts),/INVALID_RECEIPT_PDF_INPUT/);
 });
+
+test("dummy business logo is embedded in the same PDF without an external URL",async()=>{
+ const logo="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDT8AAAAASUVORK5CYII=";
+ const bytes=await createBrowserReceiptPdf(receipt,{...business,logoDataUrl:logo},fonts);
+ assert.equal(new TextDecoder().decode(bytes.slice(0,5)),"%PDF-");
+ assert.ok(bytes.length>2500);
+ await assert.rejects(createBrowserReceiptPdf(receipt,{...business,logoDataUrl:"https://example.invalid/logo.png"},fonts),/INVALID_BUSINESS_LOGO_DATA/);
+});
+
+test("long dummy description spans pages without rejecting the numbered PDF",async()=>{
+ const bytes=await createBrowserReceiptPdf({...receipt,description:"תיאור שיעור לדוגמה עם פרטים נוספים. ".repeat(50)},business,fonts);
+ const pageObjects=new TextDecoder("latin1").decode(bytes).match(/\/Type\s*\/Page\b/g)??[];
+ assert.ok(pageObjects.length>=2);
+});
