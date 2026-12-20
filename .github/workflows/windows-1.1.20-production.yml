@@ -6,6 +6,7 @@ on:
     paths:
       - apps/windows/package.json
       - apps/windows/package-lock.json
+      - apps/windows/packages/tax-open/src/OpenFormatService.ts
       - .github/workflows/windows-1.1.20-production.yml
 
 permissions:
