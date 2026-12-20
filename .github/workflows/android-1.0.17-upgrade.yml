@@ -1,0 +1,121 @@
+name: Android 1.0.17 signed upgrade APK
+
+on:
+  push:
+    branches: [main]
+    # A versioned release runs once when this workflow lands on main.
+    paths:
+      - .github/workflows/android-1.0.17-upgrade.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-1.0.17-upgrade
+  cancel-in-progress: false
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: apps/android
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EAS_NO_VCS: "1"
+      CI: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.13.1"
+          cache: npm
+          cache-dependency-path: apps/android/package-lock.json
+      - name: Verify exact main source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify Expo SDK versions
+        run: npx expo-doctor
+      - name: Verify release identity, locked dependencies and regression tests
+        run: |
+          node - <<'NODE'
+          const fs=require('fs');
+          const app=JSON.parse(fs.readFileSync('app.json','utf8'));
+          const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          if(app.expo.version!=='1.0.17'||pkg.version!=='1.0.17'||
+            lock.version!=='1.0.17'||lock.packages[''].version!=='1.0.17'||
+            app.expo.android.package!=='il.mkreceiptpro.android'||app.expo.android.versionCode!==17||
+            pkg.overrides['cross-spawn']!=='7.1.1'||
+            lock.packages['node_modules/cross-spawn']?.version!=='7.1.1'||
+            pkg.scripts['test:mobile-data']?.includes('test-mobile-documents.mjs')!==true){
+            throw new Error('Android 1.0.17 source identity or verified dependencies are missing');
+          }
+          NODE
+          npm run release:check
+      - name: Require existing Expo signing credentials
+        shell: bash
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "EXPO_TOKEN is missing; no signed upgrade APK can be built."
+            exit 1
+          fi
+      - name: Initialize existing Expo project
+        run: npx eas-cli@22.2.0 init --account shirac --non-interactive
+      - name: Build signed upgrade APK and wait
+        run: npx eas-cli@22.2.0 build --platform android --profile production-apk --non-interactive --wait --json > build-result.json
+      - name: Download and verify real signed APK
+        shell: bash
+        run: |
+          node - <<'NODE'
+          const fs=require('fs');
+          const data=JSON.parse(fs.readFileSync('build-result.json','utf8'));
+          const build=Array.isArray(data)?data[0]:data;
+          const url=build?.artifacts?.buildUrl;
+          const code=Number(build?.appBuildVersion);
+          if(build?.status!=='FINISHED'||build.appVersion!=='1.0.17'||
+            !url||!/^https:\/\//.test(url)||!Number.isInteger(code)||code<=32){
+            throw new Error('EAS did not return a completed 1.0.17 APK newer than installed versionCode 32');
+          }
+          fs.writeFileSync('apk-url.txt',url);
+          fs.writeFileSync('dist-build-metadata.json',JSON.stringify({
+            sourceCommit:process.env.GITHUB_SHA,easBuildId:build.id,version:'1.0.17',
+            versionCode:code,package:'il.mkreceiptpro.android'
+          },null,2));
+          console.log('Verified EAS build ID:',build.id,'versionCode:',code);
+          NODE
+          mkdir -p dist
+          curl --fail --location --silent --show-error "$(cat apk-url.txt)" --output dist/MK-Receipt-Pro-Android-1.0.17.apk
+          test "$(wc -c < dist/MK-Receipt-Pro-Android-1.0.17.apk)" -gt 10000000
+          unzip -tq dist/MK-Receipt-Pro-Android-1.0.17.apk
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$tools_dir/aapt"
+          test -x "$tools_dir/apksigner"
+          "$tools_dir/aapt" dump badging dist/MK-Receipt-Pro-Android-1.0.17.apk > dist/APK-BADGING.txt
+          grep -q "^package: name='il.mkreceiptpro.android' " dist/APK-BADGING.txt
+          grep -q "versionName='1.0.17'" dist/APK-BADGING.txt
+          apk_code="$(sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" dist/APK-BADGING.txt | head -n 1)"
+          expected_code="$(node -p "require('./dist-build-metadata.json').versionCode")"
+          test "$apk_code" = "$expected_code"
+          "$tools_dir/apksigner" verify --verbose --print-certs dist/MK-Receipt-Pro-Android-1.0.17.apk > dist/APK-SIGNATURE.txt 2>&1
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' dist/APK-SIGNATURE.txt
+          cert="$(sed -nE 's/.*certificate SHA-256 digest: ([[:xdigit:]]{64}).*/\1/p' dist/APK-SIGNATURE.txt | head -n 1)"
+          test "$cert" = "71265cfb98596db368655817887f7c4c9acb50298c1a96a383aa95570166d9b7"
+          sha256sum dist/MK-Receipt-Pro-Android-1.0.17.apk > dist/SHA256SUMS.txt
+          cp dist-build-metadata.json dist/BUILD-METADATA.json
+          echo "Verified package, versionCode, ZIP integrity and same signing certificate as delivered 1.0.16."
+      - name: Upload verified APK and checksum
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: MK-Receipt-Pro-Android-1.0.17-Upgrade
+          path: |
+            apps/android/dist/MK-Receipt-Pro-Android-1.0.17.apk
+            apps/android/dist/SHA256SUMS.txt
+            apps/android/dist/APK-BADGING.txt
+            apps/android/dist/APK-SIGNATURE.txt
+            apps/android/dist/BUILD-METADATA.json
+          if-no-files-found: error
+          retention-days: 14
+
