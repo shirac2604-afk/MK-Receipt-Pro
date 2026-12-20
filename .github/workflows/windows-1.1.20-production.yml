@@ -35,9 +35,9 @@ jobs:
         run: |
           if ($env:GITHUB_REF -ne "refs/heads/main" -or (git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw "Build must use exact main commit" }
           $p = Get-Content package.json -Raw | ConvertFrom-Json
-          $lock = Get-Content package-lock.json -Raw | ConvertFrom-Json
+          $lock = Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable
           if ($p.version -ne "1.1.20" -or $lock.version -ne "1.1.20") { throw "Windows version mismatch" }
-          if ($lock.packages.PSObject.Properties[""].Value.version -ne "1.1.20" -or $p.build.appId -ne "il.co.mkreceipt.desktop") { throw "Upgrade identity mismatch" }
+          if ($lock.packages[""].version -ne "1.1.20" -or $p.build.appId -ne "il.co.mkreceipt.desktop") { throw "Upgrade identity mismatch" }
       - name: Select dedicated Production cloud configuration
         shell: pwsh
         run: Copy-Item apps/desktop/electron/main/SupabaseCloudConfig.production.ts apps/desktop/electron/main/SupabaseCloudConfig.ts -Force
