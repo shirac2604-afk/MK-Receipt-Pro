@@ -14,9 +14,20 @@ export type LocalBackupRestoreResult={createdAt:string;restoredRecordCount:numbe
 type BackupPayload={format:"MK_RECEIPT_MOBILE_BACKUP";formatVersion:1;createdAt:string;businessId:string;business:Record<string,unknown>;data:Partial<Record<BackupTable,unknown[]>>;notes?:{attachmentsIncluded?:boolean;receiptPdfsIncluded?:boolean}};
 
 async function readTable(table:BackupTable,businessId:string):Promise<unknown[]>{
- const {data,error}=await supabase.from(table).select("*").eq("business_id",businessId).limit(10_000);
- if(error)throw new Error(`LOCAL_BACKUP_${table.toUpperCase()}_FAILED:${error.message}`);
- return data??[];
+ const rows:unknown[]=[];
+ const pageSize=500;
+ for(let start=0;;start+=pageSize){
+  const query=supabase.from(table).select("*").eq("business_id",businessId);
+  const ordered=table==="student_group_members"
+   ? query.order("group_id").order("student_id")
+   : query.order("id");
+  const {data,error}=await ordered.range(start,start+pageSize-1);
+  if(error)throw new Error(`LOCAL_BACKUP_${table.toUpperCase()}_FAILED:${error.message}`);
+  const page=data??[];
+  rows.push(...page);
+  if(rows.length>10_000)throw new Error("LOCAL_BACKUP_TOO_LARGE");
+  if(page.length<pageSize)return rows;
+ }
 }
 
 function parsePayload(raw:string):BackupPayload{
@@ -73,15 +84,28 @@ export async function restorePickedLocalBackup(businessId:string):Promise<LocalB
  if(!businessId)throw new Error("LOCAL_BACKUP_BUSINESS_REQUIRED");
  const payload=await pickPayload();if(!payload)return null;
  if(payload.businessId!==businessId)throw new Error("LOCAL_BACKUP_DIFFERENT_BUSINESS");
- let restoredRecordCount=0,skippedRecordCount=0;const restoredTables:string[]=[];
+ // Validate the entire file before the first write. A foreign row in a later
+ // table must not leave earlier tables partially restored.
+ const validated=new Map<BackupTable,unknown[]>();
  for(const table of tables){
   const rows=payload.data[table]??[];
   if(rows.length>10_000)throw new Error("LOCAL_BACKUP_TOO_LARGE");
-  const safeRows=rows.filter((row:any)=>row&&typeof row==="object"&&row.business_id===businessId&&typeof row.id==="string");
+  const safeRows=rows.filter((row:any)=>row&&typeof row==="object"&&row.business_id===businessId&&(
+   table==="student_group_members"
+    ? typeof row.group_id==="string"&&typeof row.student_id==="string"
+    : typeof row.id==="string"
+  ));
   if(safeRows.length!==rows.length)throw new Error("LOCAL_BACKUP_TENANT_MISMATCH");
+  validated.set(table,safeRows);
+ }
+ let restoredRecordCount=0,skippedRecordCount=0;const restoredTables:string[]=[];
+ for(const table of tables){
+  const safeRows=validated.get(table)??[];
   for(let offset=0;offset<safeRows.length;offset+=500){
    const chunk=safeRows.slice(offset,offset+500);
-   const {data,error}=await supabase.from(table).upsert(chunk,{onConflict:"id",ignoreDuplicates:true}).select("id");
+   const conflict=table==="student_group_members"?"group_id,student_id":"id";
+   const {data,error}=await supabase.from(table).upsert(chunk,{onConflict:conflict,ignoreDuplicates:true})
+    .select(table==="student_group_members"?"group_id,student_id":"id");
    if(error)throw new Error(`LOCAL_BACKUP_RESTORE_${table.toUpperCase()}_FAILED:${error.message}`);
    restoredRecordCount+=(data??[]).length;
    skippedRecordCount+=chunk.length-(data??[]).length;
