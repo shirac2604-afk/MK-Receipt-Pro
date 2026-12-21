@@ -143,4 +143,3 @@ export const AuthService={
     return data.session;
   }
 };
-

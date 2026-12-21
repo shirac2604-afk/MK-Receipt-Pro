@@ -67,4 +67,3 @@ test("an invalid or rejected dummy callback cannot open the password form",async
   assert.ok(calls.some(call=>call[0]==="recovery-signout"&&call[1]==="local"));
   await assert.rejects(service.beginPasswordRecovery(`${callback}#type=recovery`),/AUTH_RECOVERY_INVALID_LINK/);
 });
-

@@ -39,7 +39,7 @@ export function AuthProvider({children}:{children:React.ReactNode}){
       if(active&&recoveryAttempt.current===attempt){
         setSession(currentSession);
         setRecoveryActive(false);
-        Alert.alert("����� �����", "������ ���� ��� �� ��� �����. ���� ����� ��� ����� ���� ������ ��� ������ ���������.");
+        Alert.alert("שחזור סיסמה", "הקישור אינו תקף או שפג תוקפו. בקשי קישור חדש ופתחי אותו בטלפון שבו מותקנת האפליקציה.");
       }
     }finally{if(active&&recoveryAttempt.current===attempt)setLoading(false);}
   }
@@ -69,4 +69,3 @@ export function useAuth(){
  if(!value)throw new Error("AUTH_PROVIDER_REQUIRED");
  return value;
 }
-

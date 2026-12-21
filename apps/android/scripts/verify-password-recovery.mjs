@@ -13,9 +13,9 @@ const checks=[
   [service.includes("activeRecovery")&&service.includes('signOut({scope:"global"})')&&service.includes('signOut({scope:"local"})'),"recovery session remains in memory and is cleared after update"],
   [!service.includes("verifyOtp")&&!service.includes("RECOVERY_TOKEN_RE"),"Android no longer verifies an OTP locally"],
   [context.includes('Linking.addEventListener("url"')&&context.includes("beginPasswordRecovery"),"Android receives the callback through a dedicated link listener"],
-  [context.includes("isPasswordRecoveryCallback(url)")&&context.includes('Alert.alert("����� �����"'),"unrelated links are ignored and rejected recovery links show a safe error"],
+  [context.includes("isPasswordRecoveryCallback(url)")&&context.includes('Alert.alert("שחזור סיסמה"'),"unrelated links are ignored and rejected recovery links show a safe error"],
   [config.includes('"scheme": "mkreceiptpro"')&&!config.includes('"intentFilters"'),"Android registers only the exact custom scheme"],
-  [screen.includes("����� ������ ����")&&screen.includes("completePasswordRecovery")&&!screen.includes('autoComplete="one-time-code"'),"Android UI accepts a new password only after link verification"],
+  [screen.includes("קישור השחזור אומת")&&screen.includes("completePasswordRecovery")&&!screen.includes('autoComplete="one-time-code"'),"Android UI accepts a new password only after link verification"],
   [String(pkg.scripts?.["release:check"]||"").includes("verify:password-recovery"),"Android release gate includes password recovery checks"]
 ];
 
@@ -23,4 +23,3 @@ for(const [ok,label] of checks)console.log(`${ok?"PASS":"FAIL"} ${label}`);
 const passed=checks.filter(([ok])=>ok).length;
 console.log(`Android password recovery: ${passed}/${checks.length}`);
 if(passed!==checks.length)process.exit(1);
-
