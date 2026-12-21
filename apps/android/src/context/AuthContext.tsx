@@ -1,5 +1,5 @@
 import React,{createContext,useContext,useEffect,useMemo,useRef,useState} from "react";
-import {Linking} from "react-native";
+import {Alert,Linking} from "react-native";
 import type {Session} from "@supabase/supabase-js";
 import {supabase} from "../lib/supabase";
 import {AuthService} from "../auth/AuthService";
@@ -27,6 +27,7 @@ export function AuthProvider({children}:{children:React.ReactNode}){
  useEffect(()=>{
   let active=true;
   async function receiveRecovery(url:string){
+    if(!AuthService.isPasswordRecoveryCallback(url))return;
     const attempt=++recoveryAttempt.current;
     if(active)setLoading(true);
     try{
@@ -35,7 +36,11 @@ export function AuthProvider({children}:{children:React.ReactNode}){
     }catch{
       await AuthService.clearPendingPasswordRecovery();
       const currentSession=await AuthService.session().catch(()=>null);
-      if(active&&recoveryAttempt.current===attempt){setSession(currentSession);setRecoveryActive(false);}
+      if(active&&recoveryAttempt.current===attempt){
+        setSession(currentSession);
+        setRecoveryActive(false);
+        Alert.alert("שחזור סיסמה", "הקישור אינו תקף או שפג תוקפו. בקשי קישור חדש ופתחי אותו בטלפון שבו מותקנת האפליקציה.");
+      }
     }finally{if(active&&recoveryAttempt.current===attempt)setLoading(false);}
   }
   AuthService.session().then(s=>{if(active&&recoveryAttempt.current===0)setSession(s)}).finally(()=>{if(active&&recoveryAttempt.current===0)setLoading(false)});
