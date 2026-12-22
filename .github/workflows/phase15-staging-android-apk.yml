@@ -1,6 +1,10 @@
 name: Phase 15 Staging Android Side-by-Side APK
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/phase15-staging-android-apk.yml
   workflow_dispatch:
 
 permissions:
