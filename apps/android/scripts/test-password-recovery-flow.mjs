@@ -6,7 +6,8 @@ import ts from "typescript";
 
 const source=fs.readFileSync("src/auth/AuthService.ts","utf8");
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-const callback="mkreceiptpro://auth/recovery";
+const staging=process.env.PHASE15_EXPECT_STAGING==="1";
+const callback=staging?"mkreceiptprotest://auth/recovery":"mkreceiptpro://auth/recovery";
 const fakeToken="a".repeat(32);
 const fakeRefresh="b".repeat(32);
 
@@ -40,7 +41,7 @@ function makeService({setSessionError=null,userEmail="test@example.invalid"}={})
 test("only the dedicated recovery route is processed",()=>{
   const {service,recoveryClients}=makeService();
   assert.equal(service.isPasswordRecoveryCallback(callback),true);
-  for(const url of ["mkreceiptpro://auth/other","mkreceiptpro://evil/recovery","https://auth/recovery","not-a-url","x".repeat(17_000)]){
+  for(const url of [callback.replace("/recovery","/other"),callback.replace("://auth/","://evil/"),"https://auth/recovery","not-a-url","x".repeat(17_000),staging?"mkreceiptpro://auth/recovery":"mkreceiptprotest://auth/recovery"]){
     assert.equal(service.isPasswordRecoveryCallback(url),false);
   }
   assert.equal(recoveryClients.length,0);

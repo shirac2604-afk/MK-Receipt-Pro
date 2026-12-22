@@ -1,40 +1,109 @@
-name: Phase 15 Staging Android APK
+name: Phase 15 Staging Android Side-by-Side APK
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/phase15-staging-android-apk.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  verify-and-submit-staging-build:
+  verify-and-build-staging:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     defaults:
       run:
         working-directory: apps/android
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       EAS_NO_VCS: "1"
+      CI: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22.13.1"
-      - name: Select Phase 15 Staging configuration
-        run: cp src/config/supabasePublic.staging.ts src/config/supabasePublic.ts
-      - name: Install dependencies
-        run: npm --prefix "$GITHUB_WORKSPACE/apps/android" ci --no-audit --no-fund
-      - name: Verify Staging release gates
+          cache: npm
+          cache-dependency-path: apps/android/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify unchanged production source and isolated staging preparation
+        run: |
+          npm run release:check
+          node --test scripts/test-phase15-side-by-side.mjs
+      - name: Prepare Staging package, callback and backend inside this runner only
+        run: node scripts/prepare-phase15-side-by-side.mjs
+      - name: Verify prepared Staging identity and TypeScript
         env:
           PHASE15_EXPECT_STAGING: "1"
-        run: npm run verify:direct-supabase && npm run release:check
-      - name: Require Expo build token
         run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "Staging Android build is blocked until EXPO_TOKEN is configured as a GitHub Actions secret."
-            exit 1
-          fi
-      - name: Initialize the MK Receipt Pro Expo project
+          npm run check
+          npm run test:password-recovery-flow
+          node - <<'NODE'
+          const fs=require('fs');
+          const app=JSON.parse(fs.readFileSync('app.json','utf8'));
+          const auth=fs.readFileSync('src/auth/AuthService.ts','utf8');
+          const cfg=fs.readFileSync('src/config/supabasePublic.ts','utf8');
+          if(app.expo.android.package!=='il.mkreceiptpro.android.staging'||
+             app.expo.scheme!=='mkreceiptprotest'||
+             app.expo.android.intentFilters||
+             !auth.includes('mkreceiptprotest://auth/recovery')||
+             auth.includes('mkreceiptpro://auth/recovery')||
+             !cfg.includes('ymcmmvnfrfntmllytpyu')||
+             cfg.includes('noimclnzzuxcszdotmby'))throw new Error('Staging identity boundary failed');
+          NODE
+      - name: Require Expo build token
+        run: test -n "$EXPO_TOKEN"
+      - name: Initialize Expo project
         run: npx eas-cli@22.2.0 init --account shirac --non-interactive
-      - name: Submit internal Staging APK build to Expo
-        run: npx eas-cli@22.2.0 build --platform android --profile production-apk --non-interactive --no-wait
+      - name: Build separate Staging APK and wait
+        run: npx eas-cli@22.2.0 build --platform android --profile production-apk --non-interactive --wait --json > build-result.json
+      - name: Download and verify real Staging APK
+        shell: bash
+        run: |
+          node - <<'NODE'
+          const fs=require('fs');
+          const raw=JSON.parse(fs.readFileSync('build-result.json','utf8'));
+          const build=Array.isArray(raw)?raw[0]:raw;
+          const url=build?.artifacts?.buildUrl;
+          if(build?.status!=='FINISHED'||build.appVersion!=='1.0.17'||
+             !url||!/^https:\/\//.test(url))throw new Error('No completed Staging APK');
+          fs.writeFileSync('apk-url.txt',url);
+          fs.writeFileSync('dist-build-metadata.json',JSON.stringify({
+            sourceCommit:process.env.GITHUB_SHA,easBuildId:build.id,
+            version:'1.0.17',package:'il.mkreceiptpro.android.staging',
+            scheme:'mkreceiptprotest',backend:'Staging'
+          },null,2));
+          NODE
+          mkdir -p dist
+          curl --fail --location --silent --show-error "$(cat apk-url.txt)" --output dist/MK-Receipt-Pro-Android-Staging-1.0.17.apk
+          test "$(wc -c < dist/MK-Receipt-Pro-Android-Staging-1.0.17.apk)" -gt 10000000
+          unzip -tq dist/MK-Receipt-Pro-Android-Staging-1.0.17.apk
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$tools_dir/aapt"
+          test -x "$tools_dir/apksigner"
+          "$tools_dir/aapt" dump badging dist/MK-Receipt-Pro-Android-Staging-1.0.17.apk > dist/APK-BADGING.txt
+          grep -q "^package: name='il.mkreceiptpro.android.staging' " dist/APK-BADGING.txt
+          grep -q "versionName='1.0.17'" dist/APK-BADGING.txt
+          "$tools_dir/aapt" dump xmltree dist/MK-Receipt-Pro-Android-Staging-1.0.17.apk AndroidManifest.xml > dist/APK-MANIFEST.txt
+          grep -q 'mkreceiptprotest' dist/APK-MANIFEST.txt
+          "$tools_dir/apksigner" verify --verbose --print-certs dist/MK-Receipt-Pro-Android-Staging-1.0.17.apk > dist/APK-SIGNATURE.txt 2>&1
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' dist/APK-SIGNATURE.txt
+          sha256sum dist/MK-Receipt-Pro-Android-Staging-1.0.17.apk > dist/SHA256SUMS.txt
+          cp dist-build-metadata.json dist/BUILD-METADATA.json
+      - name: Upload verified Staging APK
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: MK-Receipt-Pro-Android-Staging-Side-by-Side-1.0.17
+          path: |
+            apps/android/dist/MK-Receipt-Pro-Android-Staging-1.0.17.apk
+            apps/android/dist/SHA256SUMS.txt
+            apps/android/dist/APK-BADGING.txt
+            apps/android/dist/APK-MANIFEST.txt
+            apps/android/dist/APK-SIGNATURE.txt
+            apps/android/dist/BUILD-METADATA.json
+          if-no-files-found: error
+          retention-days: 14
