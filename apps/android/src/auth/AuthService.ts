@@ -10,6 +10,7 @@ const MAX_RECOVERY_REQUESTS_PER_WINDOW=3;
 const MAX_RECOVERY_LINK_LENGTH=16_384;
 const MIN_RECOVERY_TOKEN_LENGTH=20;
 const MAX_RECOVERY_TOKEN_LENGTH=4_096;
+const RECOVERY_CODE_RE=/^[0-9]{6,8}$/;
 let recoveryLastRequestAt=0;
 let recoveryRequestWindowStartedAt=0;
 let recoveryRequestCount=0;
@@ -104,6 +105,24 @@ export const AuthService={
       const {data,error:userError}=await recoveryClient.auth.getUser();
       const email=data.user?.email||"";
       if(userError||!email)throw new Error("AUTH_RECOVERY_INVALID_LINK");
+      await activeRecovery?.client.auth.signOut({scope:"local"}).catch(()=>{});
+      activeRecovery={client:recoveryClient,email};
+      await supabase.auth.signOut({scope:"local"}).catch(()=>{});
+    }catch(error){
+      await recoveryClient.auth.signOut({scope:"local"}).catch(()=>{});
+      throw error;
+    }
+  },
+  async beginPasswordRecoveryWithCode(rawEmail:string,rawCode:string){
+    const email=normalizeRecoveryEmail(rawEmail);
+    const code=rawCode.trim();
+    if(!RECOVERY_CODE_RE.test(code))throw new Error("AUTH_RECOVERY_INVALID_CODE");
+    const recoveryClient=createEphemeralRecoveryClient();
+    try{
+      const {data,error}=await recoveryClient.auth.verifyOtp({email,token:code,type:"recovery"});
+      if(error||!data.session||data.user?.email?.trim().toLowerCase()!==email)throw new Error("AUTH_RECOVERY_INVALID_CODE");
+      const {data:verified,error:userError}=await recoveryClient.auth.getUser();
+      if(userError||verified.user?.email?.trim().toLowerCase()!==email)throw new Error("AUTH_RECOVERY_INVALID_CODE");
       await activeRecovery?.client.auth.signOut({scope:"local"}).catch(()=>{});
       activeRecovery={client:recoveryClient,email};
       await supabase.auth.signOut({scope:"local"}).catch(()=>{});
