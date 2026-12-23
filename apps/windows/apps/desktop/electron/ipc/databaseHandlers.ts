@@ -142,6 +142,9 @@ function errorResult(error: unknown): ApiResult<never> {
   const code = error instanceof Error ? error.message : "UNKNOWN_ERROR";
   if (code === "UNTRUSTED_IPC_SENDER") return apiFailure("UNTRUSTED_IPC_SENDER", "הבקשה נחסמה מטעמי אבטחה.", false);
   if (code === "INVALID_INPUT" || code === "UNAPPROVED_FILE_PATH") return apiFailure("INVALID_INPUT", "אחד הפרטים או הקבצים אינו תקין. בחר את הקובץ מחדש דרך התוכנה ונסה שוב.");
+  if (code === "CLOUD_REPORT_RANGE_INCOMPLETE") return apiFailure("DATABASE_OPERATION_FAILED", "לא נטענו כל הקבלות לתקופה. לא ניתן להציג סכום חלקי.");
+  if (code.startsWith("CLOUD_REPORT_EXPORT") || code.startsWith("REPORT_DOCUMENT") || code.startsWith("REPORT_INVALID")) return apiFailure("DATABASE_OPERATION_FAILED", "ייצוא הדוח נעצר כי לא ניתן היה לטעון את כל הנתונים או המסמכים מהענן. לא הופק דוח חדש. בדקו את החיבור ונסו שוב.");
+  if (code === "CLOUD_CONNECTION_REQUIRED_FOR_REPORTS") return apiFailure("DATABASE_OPERATION_FAILED", "יש להתחבר לחשבון הענן לפני ייצוא הדוח.");
   if (code === "OPERATION_TIMEOUT") return apiFailure("OPERATION_TIMEOUT", "הפעולה ארכה זמן רב מדי והופסקה בבטחה.");
   if (code === "RECEIPT_NOT_FOUND") return apiFailure("RECEIPT_NOT_FOUND", "הקבלה לא נמצאה.", false);
   if (code === "CUSTOMER_NOT_FOUND") return apiFailure("CUSTOMER_NOT_FOUND", "הלקוח לא נמצא.", false);
@@ -220,6 +223,16 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
   errorSink=(module,error)=>databaseService.recordError(module,error);
   let receiptIssueInFlight=false;
   const receiptCancelInFlight=new Set<string>();
+  // The just-issued local receipt and its cloud row use different IDs.
+  // This session-only mapping is checked against the active business before use.
+  const issuedReceiptIds=new Map<string,{cloudId:string;businessId:string;pdfUploaded:boolean}>();
+  function issuedReceiptForCurrentBusiness(receiptId:string){
+    const issued=issuedReceiptIds.get(receiptId);
+    if(!issued)return null;
+    const status=supabaseCloud.getStatus();
+    if(!status.connected||status.businessId!==issued.businessId)throw new Error("RECEIPT_NOT_FOUND");
+    return issued;
+  }
   ipcMain.handle("app:get-about", (event) => handle(event, () => getAboutInfo(databaseService)));
   ipcMain.handle("app:open-folder", (event,input) => handle(event, async () => {
     const about=getAboutInfo(databaseService); const kind=input?.kind;
@@ -365,8 +378,12 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
       if(!cloudStatus.connected)throw new Error("CLOUD_CONNECTION_REQUIRED_FOR_RECEIPT");
       const cloudReceipt=await supabaseCloud.issueReceipt(parsed);
       const localResult=await databaseService.issueReceipt(parsed,cloudReceipt.receiptNumber);
+      if(!cloudStatus.businessId)throw new Error("CLOUD_NO_BUSINESS_MEMBERSHIP");
+      const issued={cloudId:cloudReceipt.id,businessId:cloudStatus.businessId,pdfUploaded:false};
+      issuedReceiptIds.set(localResult.receipt.id,issued);
+      if(issuedReceiptIds.size>100)issuedReceiptIds.delete(issuedReceiptIds.keys().next().value!);
       if(localResult.pdfCreated&&localResult.pdfPath){
-        try{await supabaseCloud.uploadReceiptPdf(cloudReceipt.id,cloudReceipt.receiptNumber,localResult.pdfPath)}
+        try{await supabaseCloud.uploadReceiptPdf(cloudReceipt.id,cloudReceipt.receiptNumber,localResult.pdfPath);issued.pdfUploaded=true}
         catch(error){console.warn("Cloud receipt PDF upload failed",error);return {...localResult,warningCode:error instanceof Error?error.message:"CLOUD_RECEIPT_PDF_UPLOAD_FAILED"};}
       }
       return localResult;
@@ -389,8 +406,24 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
 
   ipcMain.handle("reports:get-range", (event,input) => handle(event, () => {const filters={fromDate:typeof input?.fromDate==="string"?input.fromDate:undefined,toDate:typeof input?.toDate==="string"?input.toDate:undefined};return supabaseCloud.getStatus().connected?supabaseCloud.getRangeReport(filters):databaseService.getRangeReport(filters)}, input));
   ipcMain.handle("reports:get-annual", (event,input) => handle(event, () => {const year=Number(input?.year)||new Date().getFullYear();return supabaseCloud.getStatus().connected?supabaseCloud.getAnnualReport(year):databaseService.getAnnualReport(year)}, input));
-  ipcMain.handle("reports:export-csv", (event,input) => handle(event, async () => { const result=await dialog.showSaveDialog({title:"ייצוא דוח CSV",defaultPath:`MK-Receipt-Pro-Report-${new Date().toISOString().slice(0,10)}.csv`,filters:[{name:"CSV",extensions:["csv"]}]}); if(result.canceled||!result.filePath)return null; return databaseService.exportReportCsv({fromDate:typeof input?.fromDate==="string"?input.fromDate:undefined,toDate:typeof input?.toDate==="string"?input.toDate:undefined},result.filePath); }, input));
-  ipcMain.handle("reports:export-accountant", (event,input) => handle(event, async () => { const result=await dialog.showOpenDialog({title:"בחר תיקייה לחבילת רואה החשבון",properties:["openDirectory","createDirectory"]}); if(result.canceled||!result.filePaths[0])return null; const folder=await databaseService.exportAccountantPackage(Number(input?.year)||new Date().getFullYear(),result.filePaths[0]); const message=await shell.openPath(folder); if(message)throw new Error("ACCOUNTANT_PACKAGE_OPEN_FAILED"); return folder; }, input));
+  ipcMain.handle("reports:export-reminder", (event) => handle(event, async () => {
+    const result=await dialog.showSaveDialog({title:"שמירת תזכורת מקדמות ליומן",defaultPath:"MK-Tax-Advance-Reminder.ics",filters:[{name:"Calendar",extensions:["ics"]}]});
+    if(result.canceled||!result.filePath)return null;
+    const now=new Date();
+    const local=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jerusalem",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+    let year=Number(local.slice(0,4)),month=Number(local.slice(5,7));
+    if(month%2===0)month++;
+    else if(Number(local.slice(8,10))>=10)month+=2;
+    if(month>12){year++;month=1;}
+    const start=String(year)+String(month).padStart(2,"0")+"10";
+    const stamp=now.toISOString().replace(/[-:]/g,"").replace(/\.\d+Z$/,"Z");
+    const calendar=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//MK Receipt Pro//Tax Reminders//EN","BEGIN:VEVENT","UID:tax-advance-bimonthly@mk-receipt-pro","DTSTAMP:"+stamp,"DTSTART;VALUE=DATE:"+start,"RRULE:FREQ=MONTHLY;INTERVAL=2","SUMMARY:בדיקת מקדמות מס הכנסה","DESCRIPTION:בדקי את התקופה באתר רשות המסים.","BEGIN:VALARM","ACTION:DISPLAY","TRIGGER:-P1D","DESCRIPTION:בדיקת מקדמות מס הכנסה","END:VALARM","END:VEVENT","END:VCALENDAR",""].join("\r\n");
+    const file=result.filePath.toLowerCase().endsWith(".ics")?result.filePath:result.filePath+".ics";
+    fs.writeFileSync(file,calendar,"utf8");
+    return file;
+  }));
+  ipcMain.handle("reports:export-csv", (event,input) => handle(event, async () => { const result=await dialog.showSaveDialog({title:"ייצוא דוח CSV",defaultPath:`MK-Receipt-Pro-Report-${new Date().toISOString().slice(0,10)}.csv`,filters:[{name:"CSV",extensions:["csv"]}]}); if(result.canceled||!result.filePath)return null; return supabaseCloud.exportCloudReport({fromDate:typeof input?.fromDate==="string"?input.fromDate:undefined,toDate:typeof input?.toDate==="string"?input.toDate:undefined},result.filePath); }, input));
+  ipcMain.handle("reports:export-accountant", (event,input) => handle(event, async () => { const result=await dialog.showOpenDialog({title:"בחר תיקייה לחבילת רואה החשבון",properties:["openDirectory","createDirectory"]}); if(result.canceled||!result.filePaths[0])return null; const folder=await supabaseCloud.exportCloudReport({fromDate:`${Number(input?.year)||new Date().getFullYear()}-01-01`,toDate:`${Number(input?.year)||new Date().getFullYear()}-12-31`},result.filePaths[0],Number(input?.year)||new Date().getFullYear()); const message=await shell.openPath(folder); if(message)throw new Error("ACCOUNTANT_PACKAGE_OPEN_FAILED"); return folder; }, input));
 
   ipcMain.handle("expenses:add", (event,input) => handle(event, () => {
     const attachmentSourcePath=typeof input?.attachmentSourcePath==="string"?consumeApprovedUserFile(input.attachmentSourcePath,"expense"):undefined;
@@ -434,8 +467,10 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
 
   ipcMain.handle("receipts:share-email", (event,input) => handle(event, async () => {
     const receiptId=typeof input?.receiptId === "string" ? input.receiptId : "";
-    if(supabaseCloud.getStatus().connected){
-      const {receipt,filePath}=await supabaseCloud.downloadReceiptPdf(receiptId);
+    const status=supabaseCloud.getStatus();
+    const issued=status.connected?issuedReceiptForCurrentBusiness(receiptId):null;
+    if(status.connected&&(!issued||issued.pdfUploaded)){
+      const {receipt,filePath}=await supabaseCloud.downloadReceiptPdf(issued?.cloudId??receiptId);
       if(!receipt.clientEmail)throw new Error("INVALID_INPUT");
       shell.showItemInFolder(filePath); clipboard.writeText(filePath);
       const subject=`קבלה מספר ${receipt.receiptNumber} - מפתחות להצלחה`;
@@ -443,6 +478,7 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
       await openTrustedExternal(`mailto:${encodeURIComponent(receipt.clientEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
       return true;
     }
+    if(status.connected&&issued)await supabaseCloud.assertCurrentDeviceActive();
     const receipt=databaseService.getReceiptById(receiptId);
     if(!receipt||!receipt.clientEmail)throw new Error("INVALID_INPUT");
     const filePath=databaseService.getReceiptPdfPath(receiptId,"original");
@@ -456,14 +492,17 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
 
   ipcMain.handle("receipts:share-whatsapp", (event,input) => handle(event, async () => {
     const receiptId=typeof input?.receiptId === "string" ? input.receiptId : "";
-    if(supabaseCloud.getStatus().connected){
-      const {receipt,filePath}=await supabaseCloud.downloadReceiptPdf(receiptId);
+    const status=supabaseCloud.getStatus();
+    const issued=status.connected?issuedReceiptForCurrentBusiness(receiptId):null;
+    if(status.connected&&(!issued||issued.pdfUploaded)){
+      const {receipt,filePath}=await supabaseCloud.downloadReceiptPdf(issued?.cloudId??receiptId);
       if(!receipt.clientPhone)throw new Error("INVALID_INPUT");
       const phone=normalizeWhatsAppPhone(receipt.clientPhone); if(!phone)throw new Error("INVALID_INPUT");
       shell.showItemInFolder(filePath); clipboard.writeText(filePath);
       const text=[`שלום ${receipt.clientName},`,`הופקה עבורך קבלה מספר ${receipt.receiptNumber}.`,`קובץ ה-PDF סומן בתיקייה וניתן לצרף אותו לשיחה.`].join("\n");
       await openTrustedExternal(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`); return true;
     }
+    if(status.connected&&issued)await supabaseCloud.assertCurrentDeviceActive();
     const receipt=databaseService.getReceiptById(receiptId);
     if(!receipt||!receipt.clientPhone)throw new Error("INVALID_INPUT");
     const phone=normalizeWhatsAppPhone(receipt.clientPhone); if(!phone)throw new Error("INVALID_INPUT");
@@ -477,7 +516,10 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
   ipcMain.handle("receipts:open-pdf", (event,input) => handle(event, async () => {
     const receiptId=typeof input?.receiptId === "string" ? input.receiptId : "";
     const kind=input?.kind==="cancellation"?"cancellation":"original";
-    if(supabaseCloud.getStatus().connected){const url=await supabaseCloud.getReceiptPdfUrl(receiptId,kind);await openTrustedExternal(url);return true;}
+    const status=supabaseCloud.getStatus();
+    const issued=status.connected?issuedReceiptForCurrentBusiness(receiptId):null;
+    if(status.connected&&(!issued||issued.pdfUploaded)){const url=await supabaseCloud.getReceiptPdfUrl(issued?.cloudId??receiptId,kind);await openTrustedExternal(url);return true;}
+    if(status.connected&&issued)await supabaseCloud.assertCurrentDeviceActive();
     const filePath=databaseService.getReceiptPdfPath(receiptId,kind); if(!filePath)throw new Error("PDF_NOT_FOUND");
     const message=await shell.openPath(filePath); if(message)throw new Error("PDF_OPEN_FAILED"); return true;
   }, input));

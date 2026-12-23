@@ -1,3 +1,5 @@
+import { ReportService } from "../../../../packages/application/src/reports/ReportService";
+import type { ReportReceiptRow, ReportExpenseRow, ReportFilters } from "../../../../packages/database/src/types";
 import { safeStorage } from "electron";
 import fs from "node:fs";
 import path from "node:path";
@@ -432,12 +434,23 @@ export class SupabaseCloudService {
     await this.assertCurrentDeviceActive();
     const current=this.status;
     if(!current.connected||!current.businessId)throw new Error("CLOUD_CONNECTION_REQUIRED_FOR_PDF");
+    // An uncertain previous response may have linked the original PDF already.
+    // Keep its bytes and key stable across retries and other devices.
+    const receipt=await this.getReceiptById(receiptId);
+    if(receipt.receiptNumber!==receiptNumber||receipt.status!=="active")throw new Error("CLOUD_RECEIPT_PDF_SCOPE_MISMATCH");
+    if(receipt.originalPdfPath)return receipt.originalPdfPath;
     const bytes=fs.readFileSync(pdfPath);
-    const storageKey=`${current.businessId}/${receiptId}/receipt-${receiptNumber}.pdf`;
-    const {error:uploadError}=await this.client.storage.from("receipt-documents").upload(storageKey,bytes,{contentType:"application/pdf",upsert:true});
+    const nonce=`${Date.now()}${crypto.randomInt(1_000_000_000).toString().padStart(9,"0")}`;
+    const storageKey=`${current.businessId}/${receiptId}/${nonce}-receipt-${receiptNumber}.pdf`;
+    const {error:uploadError}=await this.client.storage.from("receipt-documents").upload(storageKey,bytes,{contentType:"application/pdf",upsert:false});
     if(uploadError)throw new Error(`CLOUD_RECEIPT_PDF_UPLOAD_FAILED:${uploadError.message}`);
     const {error:updateError}=await this.client.rpc("link_receipt_pdf_storage_key",{p_business_id:current.businessId,p_receipt_id:receiptId,p_pdf_storage_key:storageKey});
-    if(updateError)throw new Error(`CLOUD_RECEIPT_PDF_LINK_FAILED:${updateError.message}`);
+    if(updateError){
+      // A timed-out RPC may have committed. Check the authoritative receipt.
+      let linked:string|null=null;
+      try{linked=(await this.getReceiptById(receiptId)).originalPdfPath}catch{}
+      if(linked!==storageKey)throw new Error(`CLOUD_RECEIPT_PDF_LINK_FAILED:${updateError.message}`);
+    }
     return storageKey;
   }
 
@@ -514,12 +527,13 @@ export class SupabaseCloudService {
   async getRangeReport(filters:{fromDate?:string;toDate?:string}):Promise<DateRangeReport>{
     await this.assertCurrentDeviceActive();
     const businessId=this.requireBusinessId("CLOUD_CONNECTION_REQUIRED_FOR_REPORTS");
-    let query=this.client.from("receipts").select("payment_date,amount_agorot,status").eq("business_id",businessId);
+    let query=this.client.from("receipts").select("payment_date,amount_agorot,status",{count:"exact"}).eq("business_id",businessId);
     if(filters.fromDate)query=query.gte("payment_date",filters.fromDate);
     if(filters.toDate)query=query.lte("payment_date",filters.toDate);
-    const {data,error}=await query.limit(10000);
+    const {data,error,count}=await query.limit(10000);
     if(error)throw new Error(`CLOUD_REPORT_RANGE_FAILED:${error.message}`);
-    const rows=(data??[]) as Array<{payment_date:string;amount_agorot:number;status:string}>;
+    if(!data||count===null||count!==data.length)throw new Error("CLOUD_REPORT_RANGE_INCOMPLETE");
+    const rows=data as Array<{payment_date:string;amount_agorot:number;status:string}>;
     const active=rows.filter(row=>row.status==="active"),cancelled=rows.filter(row=>row.status==="cancelled");
     const monthMap=new Map<string,MonthlyReportRow>();
     for(const row of rows){
@@ -530,6 +544,56 @@ export class SupabaseCloudService {
     }
     const income=active.reduce((sum,row)=>sum+Number(row.amount_agorot??0),0);
     return {fromDate:filters.fromDate??null,toDate:filters.toDate??null,incomeAgorot:income,activeReceiptCount:active.length,cancelledReceiptCount:cancelled.length,averageReceiptAgorot:active.length?Math.round(income/active.length):0,months:[...monthMap.values()].sort((a,b)=>a.month.localeCompare(b.month))};
+  }
+
+  async exportCloudReport(filters:ReportFilters,target:string,year?:number):Promise<string>{
+    await this.assertCurrentDeviceActive();
+    const businessId=this.requireBusinessId("CLOUD_CONNECTION_REQUIRED_FOR_REPORTS");
+    const read=async(table:string,dateColumn:string)=>{
+      const rows:any[]=[];
+      for(let offset=0;;){
+        let query=this.client.from(table).select("*").eq("business_id",businessId).order("id").range(offset,offset+499);
+        if(filters.fromDate)query=query.gte(dateColumn,filters.fromDate);
+        if(filters.toDate)query=query.lte(dateColumn,filters.toDate);
+        const {data,error}=await query;
+        if(error)throw new Error(`CLOUD_REPORT_EXPORT_FAILED:${error.message}`);
+        if(!data)throw new Error("CLOUD_REPORT_EXPORT_EMPTY_RESPONSE");
+        if(!data.length)break;
+        rows.push(...data);offset+=data.length;
+      }
+      return rows;
+    };
+    const receiptRows=await read("receipts","payment_date");
+    const expenseRows=year===undefined?[]:await read("expenses","expense_date");
+    const temp=fs.mkdtempSync(path.join(this.userDataPath,"report-export-"));
+    try{
+      const download=async(bucket:string,key:string|null|undefined,extension:string):Promise<string|null>=>{
+        if(!key)return null;
+        if(!key.startsWith(`${businessId}/`))throw new Error("REPORT_DOCUMENT_BUSINESS_MISMATCH");
+        const {data,error}=await this.client.storage.from(bucket).download(key);
+        if(error||!data)throw new Error("REPORT_DOCUMENT_DOWNLOAD_FAILED");
+        const file=path.join(temp,crypto.randomUUID()+extension);
+        fs.writeFileSync(file,Buffer.from(await data.arrayBuffer()));return file;
+      };
+      const receipts:ReportReceiptRow[]=[];
+      for(const row of receiptRows){
+        if(!["active","cancelled"].includes(row.status)||!Number.isSafeInteger(Number(row.amount_agorot)))throw new Error("REPORT_INVALID_RECEIPT");
+        receipts.push({receiptNumber:Number(row.receipt_number),paymentDate:row.payment_date,clientName:row.client_name,description:row.description,amountAgorot:Number(row.amount_agorot),paymentMethod:row.payment_method,referenceNumber:row.reference_number,status:row.status,originalPdfPath:year===undefined?null:await download("receipt-documents",row.pdf_storage_key,".pdf"),cancellationPdfPath:year===undefined?null:await download("receipt-documents",row.cancellation_pdf_storage_key,".pdf")});
+      }
+      const expenses:ReportExpenseRow[]=[];
+      for(const row of expenseRows){
+        if(!Number.isSafeInteger(Number(row.amount_agorot)))throw new Error("REPORT_INVALID_EXPENSE");
+        const ext=path.extname(row.attachment_original_name??"").toLowerCase();
+        expenses.push({id:row.id,expenseDate:row.expense_date,supplierName:row.supplier_name,category:row.category,amountAgorot:Number(row.amount_agorot),paymentMethod:row.payment_method,notes:row.notes,attachmentOriginalName:row.attachment_original_name,attachmentPath:await download("expense-attachments",row.attachment_storage_key,[".pdf",".png",".jpg",".jpeg",".webp"].includes(ext)?ext:".bin")});
+      }
+      const months:MonthlyReportRow[]=Array.from({length:12},(_,i)=>({month:`${year}-${String(i+1).padStart(2,"0")}`,incomeAgorot:0,activeReceiptCount:0,cancelledReceiptCount:0}));
+      for(const row of receipts){const month=months.find(m=>m.month===row.paymentDate.slice(0,7));if(month){if(row.status==="active"){month.incomeAgorot+=row.amountAgorot;month.activeReceiptCount++;}else month.cancelledReceiptCount++;}}
+      const active=receipts.filter(r=>r.status==="active");
+      const incomeAgorot=active.reduce((sum,r)=>sum+r.amountAgorot,0);
+      const annual:AnnualReport={year:year??0,fromDate:filters.fromDate??null,toDate:filters.toDate??null,incomeAgorot,activeReceiptCount:active.length,cancelledReceiptCount:receipts.length-active.length,averageReceiptAgorot:active.length?Math.round(incomeAgorot/active.length):0,months};
+      const service=new ReportService({getReceiptsForExport:()=>receipts,getExpensesForExport:()=>expenses,getAnnualReport:()=>annual,getRangeReport:()=>annual});
+      return year===undefined?service.exportCsv(filters,target):service.exportAccountantPackage(year,target);
+    }finally{fs.rmSync(temp,{recursive:true,force:true});}
   }
 
   async getAnnualReport(year:number):Promise<AnnualReport>{
@@ -714,14 +778,21 @@ export class SupabaseCloudService {
     const {data,error}=await this.client.from("businesses").select("*").eq("id",businessId).single();
     if(error)throw new Error(`CLOUD_BUSINESS_PROFILE_FAILED:${error.message}`);
     if(!data)return local;
-    let logoPath=local?.logoPath??null;
+    const brandingCacheRoot=path.join(this.userDataPath,"cloud","branding");
+    const cachedRelative=local?.logoPath?path.relative(brandingCacheRoot,local.logoPath):null;
+    const isCloudCache=cachedRelative!==null&&cachedRelative!==""&&!cachedRelative.startsWith("..")&&!path.isAbsolute(cachedRelative);
+    let logoPath=local?.id===businessId&&(!isCloudCache||path.dirname(cachedRelative??"")===businessId)?local.logoPath:null;
     const logoKey=data.logo_storage_key?String(data.logo_storage_key):null;
     if(logoKey){
       try{
-        const {data:file,error:fileError}=await this.client.storage.from("business-assets").download(logoKey);
+        const bucket=logoKey===`${businessId}/logo`?"business-branding":
+          new RegExp(`^${businessId}/branding/logo\\.(?:png|jpe?g|webp)$`,"i").test(logoKey)?"business-assets":null;
+        if(!bucket)throw new Error("INVALID_BUSINESS_LOGO_SCOPE");
+        const {data:file,error:fileError}=await this.client.storage.from(bucket).download(logoKey);
         if(!fileError&&file){
-          const ext=path.extname(logoKey)||".png";
-          const target=path.join(this.userDataPath,"cloud","branding",`business-logo${ext}`);
+          if(file.size>5*1024*1024)throw new Error("BUSINESS_LOGO_TOO_LARGE");
+          const ext=path.extname(logoKey)||({"image/jpeg":".jpg","image/webp":".webp"} as Record<string,string>)[file.type]||".png";
+          const target=path.join(brandingCacheRoot,businessId,`business-logo${ext}`);
           fs.mkdirSync(path.dirname(target),{recursive:true});
           fs.writeFileSync(target,Buffer.from(await file.arrayBuffer()));
           logoPath=target;

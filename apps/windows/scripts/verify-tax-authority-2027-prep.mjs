@@ -20,11 +20,11 @@ for(const token of requiredContractTokens){
   if(!contract.includes(token))throw new Error(`2027 contract guard missing: ${token}`);
 }
 
-for(const token of ["Authorization:`Bearer ${token}`","Content-Range","TAX_AUTHORITY_API_2027_SANDBOX_PDF_ONLY"]){
+for(const token of ["Authorization:`Bearer ${token}`","Content-Range","TAX_AUTHORITY_API_2027_SANDBOX_PDF_ONLY",'redirect:"manual"',"trustedStorageUrl","FINAL_CHUNK_HTTP_"]){
   if(!client.includes(token))throw new Error(`2027 HTTP client contract missing: ${token}`);
 }
 
-for(const token of ["prepare(input","refreshStatuses(fileUniqueIds","status:\"Uploaded\"","status:\"Error\""]){
+for(const token of ["prepare(input","refreshStatuses(files","status:\"Uploaded\"","status:\"Error\"","isTransmissionApproved","STATUS_IDENTIFIER_UNCONFIRMED"]){
   if(!service.includes(token))throw new Error(`2027 preparation orchestrator missing: ${token}`);
 }
 

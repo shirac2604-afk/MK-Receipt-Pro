@@ -1,0 +1,38 @@
+name: Isolated receipt PDF migration test
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/receipt-pdf-migration-test.yml"
+      - "scripts/test-immutable-receipt-pdf.sql"
+      - "supabase/migrations/20261202120000_immutable_receipt_pdf_link.sql"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Test migration with synthetic receipts and isolated PostgreSQL
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: psql -X -v ON_ERROR_STOP=1 -f scripts/test-immutable-receipt-pdf.sql

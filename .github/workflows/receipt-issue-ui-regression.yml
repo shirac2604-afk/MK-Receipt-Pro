@@ -1,0 +1,50 @@
+name: Receipt PDF and quick amounts regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - apps/windows/apps/desktop/electron/ipc/databaseHandlers.ts
+      - apps/windows/apps/desktop/renderer/src/main.tsx
+      - apps/windows/tests/issuedReceiptPdfAccess.test.ts
+      - apps/android/src/screens/ReceiptsScreen.tsx
+      - apps/android/src/screens/StudentCloudScreen.tsx
+      - apps/android/src/screens/DashboardScreen.tsx
+      - .github/workflows/receipt-issue-ui-regression.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows-receipt:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/windows/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npx vitest run tests/issuedReceiptPdfAccess.test.ts
+      - run: npm run test:receipt-core-smoke
+      - run: npm run test:pdf-smoke
+
+  android-ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.13.1"
+          cache: npm
+          cache-dependency-path: apps/android/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run release:check

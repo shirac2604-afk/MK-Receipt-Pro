@@ -247,7 +247,7 @@ export interface OpenFormatExportResult {
 export interface TaxRegistrationDossierInput { manufacturerName:string; manufacturerBusinessNumber:string; contactName:string; contactEmail:string; }
 export interface TaxRegistrationDossierResult { dossierFolder:string; zipPath:string; manifestPath:string; declarationPath:string; checklistPath:string; fileSize:number; sha256:string; includedFiles:string[]; ready:boolean; missingItems:string[]; }
 
-export interface SupabaseCloudDevice { id:string; platform:"windows"|"android"; displayName:string|null; lastSeenAt:string; createdAt:string; }
+export interface SupabaseCloudDevice { id:string; platform:"windows"|"android"|"web"; displayName:string|null; lastSeenAt:string; createdAt:string; }
 
 export interface SupabaseCloudStatus { connected:boolean; email:string|null; userId:string|null; businessId:string|null; businessName:string|null; deviceId:string|null; receipts:number; customers:number; expenses:number; message:string|null; }
 export interface SupabaseCloudConnectInput { email:string; password:string; }

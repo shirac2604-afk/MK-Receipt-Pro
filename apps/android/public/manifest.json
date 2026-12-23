@@ -1,0 +1,13 @@
+{
+  "name": "MK Receipt Pro",
+  "short_name": "MK Receipt",
+  "description": "ניהול העסק שלי",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#071F45",
+  "background_color": "#F7F5F0",
+  "icons": [{"src":"/app-icon.png","sizes":"1024x1024","type":"image/png"}]
+}

@@ -1,0 +1,46 @@
+name: Android mobile data and document tests
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/android-mobile-data-tests.yml"
+      - "apps/android/package.json"
+      - "apps/android/package-lock.json"
+      - "apps/android/scripts/test-mobile-*.mjs"
+      - "apps/android/scripts/test-expense-edit.mjs"
+      - "apps/android/src/services/LocalBackupService.ts"
+      - "apps/android/src/services/BusinessReportService.ts"
+      - "apps/android/src/services/ReceiptDocumentWorkflow.ts"
+      - "apps/android/src/services/ExpenseAttachmentService.ts"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-mobile-data-tests.yml"
+      - "apps/android/package.json"
+      - "apps/android/package-lock.json"
+      - "apps/android/scripts/test-mobile-*.mjs"
+      - "apps/android/scripts/test-expense-edit.mjs"
+      - "apps/android/src/services/LocalBackupService.ts"
+      - "apps/android/src/services/BusinessReportService.ts"
+      - "apps/android/src/services/ReceiptDocumentWorkflow.ts"
+      - "apps/android/src/services/ExpenseAttachmentService.ts"
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-data:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.18.0"
+          cache: npm
+          cache-dependency-path: apps/android/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:mobile-data
+      - run: npm run check

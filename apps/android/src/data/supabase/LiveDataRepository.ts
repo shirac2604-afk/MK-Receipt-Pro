@@ -62,6 +62,25 @@ export class LiveDataRepository{
   return mapExpense(data);
  }
 
+ async updateExpense(original:Expense,input:{expenseDate:string;supplierName:string;amountAgorot:number;category:string;notes?:string}){
+  const {data,error}=await supabase.from("expenses")
+   .update({
+    expense_date:input.expenseDate,
+    supplier_name:input.supplierName.trim(),
+    amount_agorot:input.amountAgorot,
+    category:input.category.trim(),
+    notes:input.notes?.trim()||null,
+    updated_at:new Date().toISOString()
+   })
+   .eq("business_id",this.businessId)
+   .eq("id",original.id)
+   .eq("updated_at",original.updatedAt)
+   .select("*").maybeSingle();
+  if(error)throw error;
+  if(!data)throw new Error("EXPENSE_CHANGED");
+  return mapExpense(data);
+ }
+
 
  async setExpenseAttachment(expenseId:string,storageKey:string,originalName:string){
   const {data,error}=await supabase.from("expenses")

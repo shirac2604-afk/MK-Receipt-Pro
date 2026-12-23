@@ -30,21 +30,28 @@ describe("TaxAuthorityApi2027",()=>{
     }).length).toBeGreaterThan(0);
   });
 
+  it("rejects impossible dates, invalid representative ID and reversed periods",()=>{
+    expect(validateTaxAuthorityUploadLinksRequest({caseNumber:"123456789",startPeriod:"2027-02-29",endPeriod:"2027-02-28",representorCompanyId:1.5}).length).toBeGreaterThan(1);
+    expect(validateTaxAuthorityUploadLinksRequest({caseNumber:"123456789",startPeriod:"2028-02-29",endPeriod:"2028-03-01"})).toEqual([]);
+    expect(validateTaxAuthorityUploadLinksRequest({caseNumber:"123456789",startPeriod:"2027-02-02",endPeriod:"2027-02-01"}).length).toBeGreaterThan(0);
+  });
+
   it("keeps production transmission disabled until explicitly enabled and confirmed",()=>{
     expect(()=>assertTaxAuthorityApiCanTransmit({environment:"sandbox",enabled:false})).toThrow("TAX_AUTHORITY_API_2027_DISABLED");
     expect(()=>assertTaxAuthorityApiCanTransmit({environment:"production",enabled:true})).toThrow("TAX_AUTHORITY_API_2027_PRODUCTION_NOT_CONFIRMED");
   });
 
-  it("exposes sandbox endpoints and leaves unconfirmed production status endpoint unavailable",()=>{
+  it("exposes sandbox endpoints and includes September production status URL while retaining the HOLD",()=>{
     expect(getTaxAuthorityUploadLinksUrl("sandbox")).toContain("tsandbox");
     expect(getTaxAuthorityUploadLinksUrl("production")).toContain("production");
     expect(getTaxAuthorityStatusUrl("sandbox")).toContain("get-file-status");
-    expect(getTaxAuthorityStatusUrl("production")).toBeNull();
+    expect(getTaxAuthorityStatusUrl("production")).toBe("https://ita-api.taxes.gov.il/shaam/production/FilesStatusApi/v1/Files/get-file-status");
   });
 
   it("parses upload size limits and final statuses",()=>{
     expect(maximumUploadBytesFromHeader("0,1048576")).toBe(1_048_576);
     expect(maximumUploadBytesFromHeader("bad-value")).toBeNull();
+    expect(maximumUploadBytesFromHeader("100,50")).toBeNull();
     expect(isFinalTaxAuthorityFileStatus("Uploaded")).toBe(false);
     expect(isFinalTaxAuthorityFileStatus("Approved")).toBe(true);
     expect(isFinalTaxAuthorityFileStatus("Rejected")).toBe(true);

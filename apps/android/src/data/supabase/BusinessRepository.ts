@@ -1,6 +1,5 @@
 import {supabase} from "../../lib/supabase";
-import {COMPANY_BRAND} from "../../branding/CompanyBrand";
-import {getBusinessLogoDataUrl} from "../../services/BusinessBrandingService";
+import {getBusinessLogoDataUrl,getCachedBusinessLogoDataUrl} from "../../services/BusinessBrandingService";
 
 export interface BusinessMembership{
  business_id:string;
@@ -34,11 +33,12 @@ export async function getBusinessProfile(businessId:string):Promise<BusinessProf
    .select("id,business_name,owner_name,business_number,tax_status,phone,email,address,slogan,logo_storage_key")
    .eq("id",businessId).single();
  if(error)throw error;
- // The app ships with the approved business logo. A temporary Storage/signing failure
- // must never make branding disappear after an app update or while offline.
- let logoDataUrl:string|null=COMPANY_BRAND.logoDataUrl;
+ // A cache belongs to one business and one logo key. Never use an unrelated
+ // business's embedded logo as a fallback when signed Storage access fails.
+ let logoDataUrl:string|null=null;
  if(data.logo_storage_key){
-  try{logoDataUrl=await getBusinessLogoDataUrl(data.logo_storage_key)}catch{}
+  try{logoDataUrl=await getBusinessLogoDataUrl(data.logo_storage_key,businessId)}
+  catch{logoDataUrl=await getCachedBusinessLogoDataUrl(data.logo_storage_key,businessId)}
  }
  return {
    id:data.id,

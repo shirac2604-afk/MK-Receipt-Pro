@@ -1,0 +1,131 @@
+name: Windows 1.1.20 In-Place Upgrade
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/windows/package.json
+      - apps/windows/package-lock.json
+      - apps/windows/packages/tax-open/src/OpenFormatService.ts
+      - .github/workflows/windows-1.1.20-production.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  production-windows-upgrade:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: apps/windows
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/windows/package-lock.json
+      - name: Verify exact main and upgrade version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -ne "refs/heads/main" -or (git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw "Build must use exact main commit" }
+          $p = Get-Content package.json -Raw | ConvertFrom-Json
+          $lock = Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable
+          if ($p.version -ne "1.1.20" -or $lock.version -ne "1.1.20") { throw "Windows version mismatch" }
+          if ($lock.packages[""].version -ne "1.1.20" -or $p.build.appId -ne "il.co.mkreceipt.desktop") { throw "Upgrade identity mismatch" }
+      - name: Select dedicated Production cloud configuration
+        shell: pwsh
+        run: Copy-Item apps/desktop/electron/main/SupabaseCloudConfig.production.ts apps/desktop/electron/main/SupabaseCloudConfig.ts -Force
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: TypeScript
+        run: npm run typecheck
+      - name: Verify report exports
+        run: npx vitest run tests/cloudReportExport.test.ts
+      - name: Verify isolated Open Format export
+        run: |
+          npm run check:tax-production-export
+          npx vitest run tests/taxOpenIsolatedExport.test.ts
+      - name: Verify issued receipt PDF access and immutable uploads with synthetic IDs
+        run: npx vitest run tests/issuedReceiptPdfAccess.test.ts tests/receiptPdfImmutability.test.ts
+      - name: Verify business logo isolation across businesses
+        run: npx vitest run tests/businessLogoParity.test.ts
+      - name: Verify receipt and PDF flows
+        run: |
+          npm run test:receipt-core-smoke
+          npm run test:pdf-smoke
+      - name: Build production upgrade
+        run: npm run release:production:win
+      - name: Rebuild prior 1.1.19 installer from its exact reviewed commit
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: |
+          $priorRoot = Join-Path $env:RUNNER_TEMP "MK-Receipt-Prior-1.1.19"
+          git worktree add --detach $priorRoot d474d15d0be8654f1f7664cb0a36edb12329da84
+          if ($LASTEXITCODE -ne 0) { throw "Previous source checkout failed" }
+          Set-Location (Join-Path $priorRoot "apps/windows")
+          $p = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($p.version -ne "1.1.19" -or $p.build.appId -ne "il.co.mkreceipt.desktop") { throw "Prior source version/identity mismatch" }
+          Copy-Item apps/desktop/electron/main/SupabaseCloudConfig.production.ts apps/desktop/electron/main/SupabaseCloudConfig.ts -Force
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "Previous locked dependency install failed" }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "Previous source build failed" }
+          npx electron-builder --win nsis --x64
+          if ($LASTEXITCODE -ne 0) { throw "Previous installer build failed" }
+          $prior = Join-Path $priorRoot "apps/windows/release/Maptehot-LaHatzlaha-1.1.19-Setup.exe"
+          if (!(Test-Path -LiteralPath $prior) -or (Get-Item -LiteralPath $prior).Length -lt 20000000) { throw "Previous installer missing or too small" }
+          if ((Get-Item -LiteralPath $prior).VersionInfo.FileVersion -notlike "1.1.19*") { throw "Previous installer FileVersion mismatch" }
+          Write-Output "Rebuilt prior 1.1.19 from immutable source commit for isolated upgrade test"
+      - name: Check installation over 1.1.19 with isolated data
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: |
+          $previous = Join-Path $env:RUNNER_TEMP "MK-Receipt-Prior-1.1.19/apps/windows/release/Maptehot-LaHatzlaha-1.1.19-Setup.exe"
+          $current = Join-Path $env:GITHUB_WORKSPACE "apps/windows/release/Maptehot-LaHatzlaha-1.1.20-Setup.exe"
+          if (!(Test-Path -LiteralPath $previous) -or !(Test-Path -LiteralPath $current)) { throw "Installer missing" }
+          $installDir = Join-Path $env:RUNNER_TEMP "MK-Receipt-Upgrade-Test"
+          $userData = Join-Path $env:APPDATA "MK-Receipt-Pro-Student"
+          $sentinel = Join-Path $userData "upgrade-sentinel.txt"
+          New-Item -ItemType Directory -Path $userData -Force | Out-Null
+          Set-Content -LiteralPath $sentinel -Value "test-data-preserved" -Encoding ascii
+          foreach ($installer in @($previous, $current)) {
+            $process = Start-Process -FilePath $installer -WindowStyle Hidden -ArgumentList @("/S", "/D=$installDir") -PassThru -Wait
+            if ($process.ExitCode -ne 0) { throw "Installer failed: $installer exit $($process.ExitCode)" }
+            if (!(Test-Path -LiteralPath $sentinel) -or (Get-Content -LiteralPath $sentinel -Raw).Trim() -ne "test-data-preserved") {
+              throw "Isolated user data was changed by installer"
+            }
+          }
+          $program = Get-ChildItem -LiteralPath $installDir -Filter "*.exe" -File | Where-Object Name -ne "Uninstall MK Receipt Pro.exe" | Select-Object -First 1
+          if (!$program) { throw "Upgraded application executable missing" }
+          if ($program.VersionInfo.FileVersion -notlike "1.1.20*") { throw "Installed application version mismatch" }
+          Write-Output "Both installers succeeded; isolated user data preserved; upgraded executable version verified"
+      - name: Write verification files
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Path release -Filter "Maptehot-LaHatzlaha-1.1.20-Setup.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Windows 1.1.20 installer was not produced" }
+          $hash = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Set-Content -Encoding ascii release/SHA256SUMS.txt
+          @(
+            "MK Receipt Pro Windows 1.1.20 — Business-scoped logo cache and original receipt PDF safety",
+            "In-place update from 1.1.19: app ID remains il.co.mkreceipt.desktop.",
+            "Tax Authority submission is not enabled until the current edition is registered and validated.",
+            "Unsigned installer. Windows may display an unknown publisher warning."
+          ) | Set-Content -Encoding utf8 release/UPGRADE-NOTICE.txt
+      - name: Upload installer
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: MK-Receipt-Pro-Windows-1.1.20-Upgrade
+          path: |
+            apps/windows/release/Maptehot-LaHatzlaha-1.1.20-Setup.exe
+            apps/windows/release/SHA256SUMS.txt
+            apps/windows/release/UPGRADE-NOTICE.txt
+          if-no-files-found: error
+          retention-days: 14

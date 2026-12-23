@@ -2,6 +2,10 @@ node_modules/
 dist/
 dist-electron/
 .expo/
+.npm-cache/
+.expo-local/
+.chrome-web-qa/
+.edge-web-qa/
 .env
 .env.*
 !.env.example

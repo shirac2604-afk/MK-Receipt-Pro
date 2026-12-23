@@ -45,6 +45,13 @@ function assertRecoveryRequestAllowed(now=Date.now()):void{
 }
 
 export const AuthService={
+  isPasswordRecoveryCallback(rawUrl:string){
+    if(rawUrl.length>MAX_RECOVERY_LINK_LENGTH)return false;
+    try{
+      const url=new URL(rawUrl);
+      return url.protocol==="mkreceiptpro:"&&url.hostname==="auth"&&url.pathname==="/recovery";
+    }catch{return false;}
+  },
   async signIn(email:string,password:string){
     const {data,error}=await supabase.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
     if(error)throw error;

@@ -3,12 +3,20 @@
     "name": "MK Receipt Pro",
     "slug": "mk-receipt-pro-android",
     "scheme": "mkreceiptpro",
-    "version": "1.0.11",
+    "version": "1.0.17",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "web": {
+      "name": "MK Receipt Pro",
+      "shortName": "MK Receipt Pro",
+      "lang": "he",
+      "themeColor": "#071F45",
+      "backgroundColor": "#F7F5F0",
+      "output": "single"
+    },
     "android": {
       "package": "il.mkreceiptpro.android",
-      "versionCode": 12,
+      "versionCode": 17,
       "permissions": [
         "CAMERA",
         "READ_CALENDAR",

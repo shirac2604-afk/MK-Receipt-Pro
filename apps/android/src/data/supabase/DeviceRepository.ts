@@ -6,7 +6,7 @@ const DEVICE_ID="mk_cloud_device_id_v1";
 
 export interface CloudDevice{
  id:string;
- platform:"windows"|"android";
+ platform:"windows"|"android"|"web";
  displayName:string|null;
  lastSeenAt:string;
  createdAt:string;
