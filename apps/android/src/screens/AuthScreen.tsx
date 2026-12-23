@@ -108,16 +108,16 @@ export default function AuthScreen(){
    <Text style={s.legalText}>קראתי ואני מאשר/ת את תנאי השימוש ואת מדיניות הפרטיות.</Text>
   </Pressable>
   <Pressable style={s.secondary} disabled={busy} onPress={()=>void run("signup")}><Text style={s.secondaryText}>יצירת חשבון</Text></Pressable>
-  <Pressable style={s.recoveryToggle} disabled={busy||recoveryBusy} onPress={()=>{setRecoveryOpen(v=>!v);setRecoverySent(false);setRecoveryCode("")}}><Text style={s.secondaryText}>שכחתי סיסמה</Text></Pressable>
+  <Pressable style={s.recoveryToggle} disabled={busy||recoveryBusy} onPress={()=>{setRecoveryOpen(v=>!v);setRecoveryCode("")}}><Text style={s.secondaryText}>שכחתי סיסמה</Text></Pressable>
   {recoveryOpen?<View style={s.recoveryPanel}>
     <Text style={s.recoveryTitle}>שחזור סיסמה באמצעות קישור מאובטח</Text>
     <Text style={s.passwordHint}>{recoverySent?"נשלח קישור מאובטח לתיבת הדואר. פתחי אותו באפליקציה כדי לקבוע סיסמה חדשה.":"הזיני את כתובת האימייל של החשבון ושלחי בקשת שחזור. אם קיימת כתובת תואמת, יישלח אליה קישור מאובטח."}</Text>
     <Pressable style={s.secondaryButton} disabled={recoveryBusy} onPress={()=>void requestRecovery()}><Text style={s.secondaryText}>{recoveryBusy?"שולח קישור…":recoverySent?"שלחי קישור חדש":"שליחת קישור לשחזור"}</Text></Pressable>
-    {recoverySent?<View>
-      <Text style={s.recoveryHint}>אם המייל מכיל קוד חד־פעמי, אפשר להקליד אותו כאן במקום לפתוח את הקישור.</Text>
+    <View>
+      <Text style={s.recoveryHint}>אם קיבלת קוד חד־פעמי במייל, אפשר להקליד אותו כאן במקום לפתוח את הקישור. הקלידי למעלה את כתובת החשבון.</Text>
       <TextInput style={s.input} value={recoveryCode} onChangeText={setRecoveryCode} keyboardType="number-pad" autoComplete="one-time-code" maxLength={8} placeholder="קוד חד־פעמי" textAlign="right"/>
       <Pressable style={s.secondaryButton} disabled={recoveryBusy} onPress={()=>void verifyRecoveryCode()}><Text style={s.secondaryText}>אימות קוד</Text></Pressable>
-    </View>:null}
+    </View>
   </View>:null}
  </ScrollView>;
 }
