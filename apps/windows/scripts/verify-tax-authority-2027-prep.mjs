@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import vm from "node:vm";
+import assert from "node:assert/strict";
 
 const contract=fs.readFileSync("packages/tax-open/src/TaxAuthorityApi2027.ts","utf8");
 const client=fs.readFileSync("packages/tax-open/src/TaxAuthorityApi2027Client.ts","utf8");
@@ -8,7 +10,8 @@ const repository=fs.readFileSync("packages/database/src/repositories/TaxAuthorit
 const oauth=fs.readFileSync("packages/tax-open/src/TaxAuthorityOAuth2027.ts","utf8");
 const broker=fs.readFileSync("packages/tax-open/src/TaxAuthorityOAuthBroker2027Client.ts","utf8");
 const secureStore=fs.readFileSync("apps/desktop/electron/main/TaxAuthorityOAuth2027SecureStore.ts","utf8");
-const edgeBroker=fs.readFileSync("../../supabase/functions/tax-authority-oauth-2027/index.ts","utf8");
+const edgeEntrypoint=fs.readFileSync("../../supabase/functions/tax-authority-oauth-2027/index.ts","utf8");
+const edgeBroker=fs.readFileSync("../../supabase/functions/tax-authority-oauth-2027/prototype.ts","utf8");
 
 const requiredContractTokens=[
   'requiredFrom:"2027-01-01"',
@@ -62,4 +65,36 @@ for(const file of rendererFiles){
   if(/TaxAuthority(Api)?2027|TaxAuthority2027PreparationService/.test(text))throw new Error(`2027 module must remain disconnected from current renderer: ${file}`);
 }
 
-console.log("✓ Tax Authority 2027 preparation remains isolated, guarded, brokered and credential-safe");
+// Exercise the actual closed entry point without Deno, upstream requests or secrets.
+// The entrypoint is intentionally JS-compatible and must have no import.
+if(/\bimport\s*(?:\(|["'{*])|\bfetch\s*\(|\bDeno\.env\b/.test(edgeEntrypoint)){
+  throw new Error("Closed broker entrypoint must remain free of imports, network and runtime secrets");
+}
+let heldHandler;
+vm.runInNewContext(edgeEntrypoint,{
+  Deno:Object.freeze({serve:handler=>{if(heldHandler)throw new Error("Multiple broker handlers");heldHandler=handler;}}),
+  Response,
+  fetch:()=>{throw new Error("Held broker attempted a network call");},
+},{timeout:1000});
+assert.equal(typeof heldHandler,"function");
+for(const method of ["POST","GET","OPTIONS"]){
+  const request=new Request("https://example.invalid/tax-authority-oauth-2027",{
+    method,headers:{"Authorization":"Bearer synthetic-test-token"},
+    ...(method==="POST"?{body:JSON.stringify({action:"exchange_code",code:"synthetic-test-code"})}:{}),
+  });
+  const response=await heldHandler(request);
+  const result=await response.json();
+  assert.equal(response.status,method==="POST"?503:405);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+  assert.equal(result.ok,false);
+  assert.equal(result.error,method==="POST"?"TAX_AUTHORITY_2027_BROKER_ON_HOLD":"METHOD_NOT_ALLOWED");
+  assert.equal("tokens" in result,false);
+}
+// A refresh request is equally blocked. No authorization code/token is consumed.
+const refresh=await heldHandler(new Request("https://example.invalid/tax-authority-oauth-2027",{
+  method:"POST",body:JSON.stringify({action:"refresh_token",refreshToken:"synthetic-test-refresh"}),
+}));
+assert.equal(refresh.status,503);
+assert.equal((await refresh.json()).error,"TAX_AUTHORITY_2027_BROKER_ON_HOLD");
+
+console.log("✓ Tax Authority 2027 preparation gates and unconditional broker HOLD passed");
