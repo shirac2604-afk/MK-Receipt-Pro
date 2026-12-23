@@ -10,7 +10,7 @@
     "build:web": "expo export --platform web",
     "test:web": "node --experimental-strip-types --test scripts/test-web-access.mjs scripts/test-web-receipt-pdf.mjs scripts/test-web-receipt-persistence.mjs scripts/test-web-receipt-issuance.mjs scripts/test-web-business-logo.mjs",
     "test:mobile-data": "node --test scripts/test-expense-edit.mjs scripts/test-mobile-data-integrity.mjs scripts/test-mobile-documents.mjs",
-    "test:password-recovery-flow": "node --test scripts/test-password-recovery-flow.mjs",
+    "test:password-recovery-flow": "node --test scripts/test-password-recovery-flow.mjs scripts/test-password-recovery-code.mjs",
     "check": "tsc --noEmit",
     "doctor": "npx expo-doctor",
     "verify": "node scripts/verify.mjs",
