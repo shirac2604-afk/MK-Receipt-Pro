@@ -12,6 +12,7 @@ type AuthValue={
  changePassword:(currentPassword:string,newPassword:string)=>Promise<void>;
  recoveryActive:boolean;
  completePasswordRecovery:(newPassword:string)=>Promise<void>;
+ beginPasswordRecoveryWithCode:(email:string,code:string)=>Promise<void>;
  clearPasswordRecovery:()=>Promise<void>;
  signOut:()=>Promise<void>;
 };
@@ -57,6 +58,7 @@ export function AuthProvider({children}:{children:React.ReactNode}){
   changePassword:async(currentPassword,newPassword)=>{await AuthService.changePassword(currentPassword,newPassword)},
   recoveryActive,
   completePasswordRecovery:async(newPassword)=>{await AuthService.completePasswordRecovery(newPassword);setRecoveryActive(false)},
+  beginPasswordRecoveryWithCode:async(email,code)=>{await AuthService.beginPasswordRecoveryWithCode(email,code);setSession(null);setRecoveryActive(true)},
   clearPasswordRecovery:async()=>{await AuthService.clearPendingPasswordRecovery();setRecoveryActive(false)},
   signOut:async()=>{await AuthService.signOut()}
  }),[session,loading,recoveryActive]);
