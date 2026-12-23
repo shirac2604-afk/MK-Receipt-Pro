@@ -4,6 +4,7 @@
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
+    "verify:tax-authority-2027": "node scripts/verify-tax-authority-2027.mjs",
     "start": "expo start",
     "android": "expo start --android",
     "web": "expo start --web",
