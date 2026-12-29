@@ -110,6 +110,7 @@
     "cross-spawn": "7.1.1",
     "@expo/fingerprint": {
       "minimatch": "11.0.10"
-    }
+    },
+    "node-forge": "1.5.0"
   }
 }
