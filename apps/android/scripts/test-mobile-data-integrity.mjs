@@ -13,6 +13,7 @@ const calls=[];
 const writes=[];
 const files=new Map();
 let pickedUri=null;
+let receiptReadFailure=false;
 const fileSystem={
  documentDirectory:"memory://test/",
  EncodingType:{UTF8:"utf8"},
@@ -38,15 +39,17 @@ const supabase={from(table){
    }
    return this;
   },
-  upsert(chunk,options){this.write={chunk,options};return this},
+  upsert(chunk,options){assert.notEqual(table,"receipts","numbered receipts must never be written by client restore");this.write={chunk,options};return this},
   eq(column,value){this.filters.push([column,value]);return this},
+  in(column,values){this.filters.push([column,values,"in"]);return this},
   gte(column,value){this.filters.push([column,value,"gte"]);return this},
   lte(column,value){this.filters.push([column,value,"lte"]);return this},
   order(column){this.sort.push(column);return this},
   range(start,end){
    calls.push({table,filters:[...this.filters],sort:[...this.sort],start,end});
+   if(table==="receipts"&&receiptReadFailure)return Promise.resolve({data:null,error:{message:"Synthetic read failure"}});
    let found=(rows[table]??[]).filter(row=>this.filters.every(([column,value,operator])=>
-    operator==="gte"?row[column]>=value:operator==="lte"?row[column]<=value:row[column]===value));
+    operator==="gte"?row[column]>=value:operator==="lte"?row[column]<=value:operator==="in"?value.includes(row[column]):row[column]===value));
    for(const column of this.sort.slice().reverse())found=found.toSorted((a,b)=>String(a[column]).localeCompare(String(b[column])));
    return Promise.resolve({data:found.slice(start,end+1),error:null});
   },
@@ -80,7 +83,7 @@ const report=loadService("../src/services/BusinessReportService.ts",{
 });
 function reset(){
  for(const key of Object.keys(rows))delete rows[key];
- calls.length=0;writes.length=0;files.clear();pickedUri=null;
+ calls.length=0;writes.length=0;files.clear();pickedUri=null;receiptReadFailure=false;
  rows.businesses=[{id:business,name:"Test business"}];
 }
 const receipt=(n,businessId=business)=>({
@@ -185,4 +188,77 @@ test("two-month CSV totals remain distinct from a tax advance and exclude foreig
  assert.equal(result.netAgorot,62000);
  assert(files.get(result.csvUri).includes("630.00")===false); // individual rows, never an invented advance
  assert.equal(files.get(result.csvUri).split("\n").length,4);
+});
+
+
+test("export and restore round trip adds missing non-receipt records, never writes numbered receipts",async()=>{
+ reset();
+ rows.customers=[{id:"customer-a",business_id:business,display_name:"Existing"},{id:"customer-b",business_id:business,display_name:"Restore me"}];
+ rows.expenses=[{id:"expense-a",business_id:business,amount_agorot:3000}];
+ rows.receipts=[receipt(1),receipt(2),receipt(99,otherBusiness)];
+ const result=await backup.createAndShareLocalBackup(business);
+ pickedUri=result.uri;
+ rows.customers=[{...rows.customers[0],display_name:"Current — keep this"}];
+ rows.expenses=[];
+ rows.receipts[0].description="Current receipt — keep this";
+ const restored=await backup.restorePickedLocalBackup(business);
+ assert.equal(restored.restoredRecordCount,2);
+ assert.equal(restored.skippedRecordCount,3);
+ assert.equal(rows.customers[0].display_name,"Current — keep this");
+ assert.equal(rows.customers[1].display_name,"Restore me");
+ assert.equal(rows.expenses[0].amount_agorot,3000);
+ assert.equal(rows.receipts[0].description,"Current receipt — keep this");
+ assert(writes.every(write=>write.table!=="receipts"));
+ assert(!restored.tables.includes("receipts"));
+ const again=await backup.restorePickedLocalBackup(business);
+ assert.equal(again.restoredRecordCount,0);
+ assert.equal(again.skippedRecordCount,5);
+});
+
+test("any missing numbered receipt aborts before adding other backup records",async()=>{
+ reset();
+ rows.receipts=[receipt(1),receipt(2,otherBusiness)];
+ pickedUri="memory://test/missing-receipt.json";
+ files.set(pickedUri,JSON.stringify({format:"MK_RECEIPT_MOBILE_BACKUP",formatVersion:1,
+  businessId:business,business:{id:business},data:{
+   customers:[{id:"customer-a",business_id:business}],
+   receipts:[receipt(1),receipt(2)]
+  }}));
+ await assert.rejects(backup.restorePickedLocalBackup(business),/LOCAL_BACKUP_RECEIPTS_MISSING/);
+ assert.equal(writes.length,0);
+ assert.equal(rows.customers,undefined);
+});
+
+test("receipt inventory is verified in bounded batches before any restore write",async()=>{
+ reset();
+ rows.receipts=Array.from({length:201},(_,i)=>receipt(i+1));
+ const payload={format:"MK_RECEIPT_MOBILE_BACKUP",formatVersion:1,createdAt:"2026-12-29T00:00:00Z",
+  businessId:business,business:{id:business},data:{receipts:rows.receipts.map(row=>({...row})),customers:[{id:"customer-a",business_id:business}]}};
+ pickedUri="memory://test/receipt-inventory.json";
+ files.set(pickedUri,JSON.stringify(payload));
+ const result=await backup.restorePickedLocalBackup(business);
+ assert.equal(result.skippedRecordCount,201);
+ assert.equal(result.restoredRecordCount,1);
+ assert.deepEqual(calls.filter(call=>call.table==="receipts").map(call=>call.filters.find(filter=>filter[2]==="in")[1].length),[100,100,1]);
+ assert(writes.every(write=>write.table!=="receipts"));
+});
+
+test("duplicate receipt inventory aborts before any write",async()=>{
+ reset();
+ rows.receipts=[receipt(1)];
+ pickedUri="memory://test/duplicate-receipt.json";
+ files.set(pickedUri,JSON.stringify({format:"MK_RECEIPT_MOBILE_BACKUP",formatVersion:1,businessId:business,business:{id:business},data:{receipts:[receipt(1),receipt(1)]}}));
+ await assert.rejects(backup.restorePickedLocalBackup(business),/LOCAL_BACKUP_DUPLICATE_RECEIPT/);
+ assert.equal(writes.length,0);
+});
+
+
+test("receipt inventory read failure aborts before any restore write",async()=>{
+ reset();
+ rows.receipts=[receipt(1)];
+ receiptReadFailure=true;
+ pickedUri="memory://test/receipt-read-error.json";
+ files.set(pickedUri,JSON.stringify({format:"MK_RECEIPT_MOBILE_BACKUP",formatVersion:1,businessId:business,business:{id:business},data:{receipts:[receipt(1)],customers:[{id:"customer-a",business_id:business}]}}));
+ await assert.rejects(backup.restorePickedLocalBackup(business),/LOCAL_BACKUP_RECEIPT_CHECK_FAILED/);
+ assert.equal(writes.length,0);
 });
