@@ -37,6 +37,21 @@ function parsePayload(raw:string):BackupPayload{
  return payload;
 }
 
+// Receipts are immutable accounting records; authenticated clients may only
+// read them. Verify the receipt inventory before any restore write. Missing
+// numbered receipts require a controlled recovery process, never client upsert.
+async function verifyBackedUpReceipts(businessId:string,rows:unknown[]):Promise<void>{
+ const ids=rows.map(row=>(row as {id:string}).id);
+ if(new Set(ids).size!==ids.length)throw new Error("LOCAL_BACKUP_DUPLICATE_RECEIPT");
+ for(let start=0;start<ids.length;start+=100){
+  const chunk=ids.slice(start,start+100);
+  const {data,error}=await supabase.from("receipts").select("id").eq("business_id",businessId).in("id",chunk).order("id").range(0,chunk.length-1);
+  if(error)throw new Error("LOCAL_BACKUP_RECEIPT_CHECK_FAILED");
+  const present=new Set((data??[]).map(row=>row.id));
+  if(chunk.some(id=>!present.has(id)))throw new Error("LOCAL_BACKUP_RECEIPTS_MISSING");
+ }
+}
+
 async function pickPayload():Promise<BackupPayload|null>{
  const picked=await DocumentPicker.getDocumentAsync({type:["application/json","text/json"],copyToCacheDirectory:true,multiple:false});
  if(picked.canceled)return null;
@@ -76,6 +91,7 @@ export async function inspectPickedLocalBackup(businessId:string):Promise<LocalB
   if(payload.businessId!==businessId)warnings.push("הגיבוי שייך לעסק אחר מהעסק המחובר כרגע.");
   if(!payload.business||typeof payload.business!=="object")warnings.push("חסרים פרטי העסק בתוך הגיבוי.");
   if(payload.notes?.attachmentsIncluded===false)warnings.push("קבצי PDF ואסמכתאות אינם כלולים בגיבוי הנתונים.");
+  if((payload.data.receipts??[]).length)warnings.push("קבלות ממוספרות אינן משוחזרות ישירות מהגיבוי; לפני השחזור נבדק שהן קיימות בענן.");
   return{valid:true,createdAt:typeof payload.createdAt==="string"?payload.createdAt:null,recordCount:rows.length+1,message:"מבנה הגיבוי תקין לקריאה. לא בוצע שחזור או שינוי נתונים.",warnings};
  }catch{return{valid:false,createdAt:null,recordCount:0,message:"הקובץ אינו JSON תקין או שלא ניתן לקרוא אותו.",warnings:[]};}
 }
@@ -98,8 +114,13 @@ export async function restorePickedLocalBackup(businessId:string):Promise<LocalB
   if(safeRows.length!==rows.length)throw new Error("LOCAL_BACKUP_TENANT_MISMATCH");
   validated.set(table,safeRows);
  }
- let restoredRecordCount=0,skippedRecordCount=0;const restoredTables:string[]=[];
+ // Never upsert a receipt, even an existing one: the database deliberately
+ // denies direct writes. Run the inventory check before touching other tables.
+ const backedUpReceipts=validated.get("receipts")??[];
+ await verifyBackedUpReceipts(businessId,backedUpReceipts);
+ let restoredRecordCount=0,skippedRecordCount=backedUpReceipts.length;const restoredTables:string[]=[];
  for(const table of tables){
+  if(table==="receipts")continue;
   const safeRows=validated.get(table)??[];
   for(let offset=0;offset<safeRows.length;offset+=500){
    const chunk=safeRows.slice(offset,offset+500);

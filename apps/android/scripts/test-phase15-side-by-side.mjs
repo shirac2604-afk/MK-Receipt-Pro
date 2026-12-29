@@ -10,7 +10,7 @@ const sourceRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..")
 
 test("Staging preparation isolates package, link and backend without changing production sources",()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"mk-recovery-stage-"));
-  const files=["app.json","src/auth/AuthService.ts","src/config/supabasePublic.ts","src/config/supabasePublic.staging.ts"];
+  const files=["app.json","src/auth/AuthService.ts","src/context/AuthContext.tsx","src/screens/AuthScreen.tsx","src/config/supabasePublic.ts","src/config/supabasePublic.staging.ts"];
   try{
     for(const file of files){
       fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true});
@@ -31,6 +31,13 @@ test("Staging preparation isolates package, link and backend without changing pr
     assert.equal(auth.includes('url.protocol==="mkreceiptprotest:"'),true);
     assert.equal(cfg.includes("ymcmmvnfrfntmllytpyu"),true);
     assert.equal(cfg.includes("noimclnzzuxcszdotmby"),false);
+    assert.doesNotMatch(original["src/auth/AuthService.ts"],/verifyOtp|beginPasswordRecoveryWithCode/);
+    assert.doesNotMatch(original["src/context/AuthContext.tsx"],/beginPasswordRecoveryWithCode/);
+    assert.doesNotMatch(original["src/screens/AuthScreen.tsx"],/one-time-code|beginPasswordRecoveryWithCode/);
+    assert.match(auth,/verifyOtp\(\{email,token:code,type:"recovery"\}\)/);
+    assert.match(auth,/SUPABASE_URL!=="https:\/\/ymcmmvnfrfntmllytpyu\.supabase\.co"/);
+    assert.match(fs.readFileSync(path.join(root,"src/context/AuthContext.tsx"),"utf8"),/beginPasswordRecoveryWithCode/);
+    assert.match(fs.readFileSync(path.join(root,"src/screens/AuthScreen.tsx"),"utf8"),/autoComplete="one-time-code"/);
     for(const file of files)assert.equal(fs.readFileSync(path.join(sourceRoot,file),"utf8"),original[file]);
     assert.throws(()=>prepareSideBySide(root));
   }finally{fs.rmSync(root,{recursive:true,force:true});}

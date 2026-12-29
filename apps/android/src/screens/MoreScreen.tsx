@@ -127,7 +127,12 @@ export default function MoreScreen(){
   if(!businessId)return;
   setBackupRestoreBusy(true);
   try{const result=await restorePickedLocalBackup(businessId);if(!result)return;Alert.alert("השחזור הושלם",`נוספו ${result.restoredRecordCount} רשומות חסרות. ${result.skippedRecordCount} רשומות קיימות נשמרו ללא שינוי.`);}
-  catch(e){Alert.alert("השחזור נכשל",formatUnknownError(e));}
+  catch(e){
+   const code=e instanceof Error?e.message:"";
+   if(code==="LOCAL_BACKUP_RECEIPTS_MISSING")Alert.alert("השחזור נעצר לפני כתיבה","בגיבוי קיימות קבלות שלא נמצאו בענן. אין להפיק אותן מחדש או לשחזר אותן ידנית; נדרשת בדיקת שחזור מבוקרת.");
+   else if(code==="LOCAL_BACKUP_DUPLICATE_RECEIPT"||code==="LOCAL_BACKUP_RECEIPT_CHECK_FAILED")Alert.alert("השחזור נעצר לפני כתיבה","לא ניתן לאמת את רשימת הקבלות בגיבוי מול הענן. לא נוספו רשומות.");
+   else Alert.alert("השחזור נכשל",`${formatUnknownError(e)}\nייתכן שרשומות חסרות נוספו לפני הכשל. רשומות קיימות לא נדרסו; בדקי את המידע לפני ניסיון נוסף.`);
+  }
   finally{setBackupRestoreBusy(false)}
  }
 
@@ -218,10 +223,10 @@ export default function MoreScreen(){
    <View style={s.sectionHeader}><Ionicons name="save-outline" size={22} color={theme.primary}/><Text style={s.cardTitle}>גיבוי מקומי</Text></View>
    <Text style={s.note}>הגיבוי נוצר רק לפי בחירתך. בחלון הבא אפשר לשמור אותו בקבצים, בכונן או ביעד מקומי אחר.</Text>
    <Text style={s.backupNote}>קבצי PDF ותמונות הוצאה אינם כלולים בקובץ הנתונים; הם נשמרים בענן בנפרד.</Text>
-   <Text style={s.backupNote}>שחזור בטוח מוסיף רק נתונים שחסרים בענן של העסק המחובר. הוא אינו מוחק או דורס מידע קיים.</Text>
+   <Text style={s.backupNote}>שחזור בטוח מוסיף רק נתונים חסרים בענן של העסק המחובר. קבלות ממוספרות נבדקות מול הענן ואינן נכתבות מחדש. אם חסרה קבלה, השחזור נעצר לפני הוספת רשומות.</Text>
    <Pressable style={s.primaryButton} onPress={()=>void createLocalBackup()} disabled={backupBusy||busy}><Text style={s.primaryText}>{backupBusy?"מכין גיבוי…":"יצירת גיבוי מקומי"}</Text></Pressable>
    <Pressable style={s.secondaryButton} onPress={()=>void inspectLocalBackup()} disabled={backupInspectionBusy||busy}><Ionicons name="shield-checkmark-outline" size={18} color={theme.primary}/><Text style={s.secondaryText}>{backupInspectionBusy?"בודק גיבוי…":"בדיקת קובץ גיבוי"}</Text></Pressable>
-   <Pressable style={s.secondaryButton} disabled={backupRestoreBusy||busy} onPress={()=>Alert.alert("שחזור מגיבוי","ייבחר קובץ גיבוי של העסק המחובר. השחזור מוסיף רק רשומות חסרות; נתונים קיימים לא ישתנו.",[{text:"ביטול",style:"cancel"},{text:"בחירת קובץ ושחזור",onPress:()=>void restoreLocalBackup()}])}><Ionicons name="cloud-upload-outline" size={18} color={theme.primary}/><Text style={s.secondaryText}>{backupRestoreBusy?"משחזר…":"שחזור בטוח מגיבוי"}</Text></Pressable>
+   <Pressable style={s.secondaryButton} disabled={backupRestoreBusy||busy} onPress={()=>Alert.alert("שחזור מגיבוי","ייבחר קובץ גיבוי של העסק המחובר. השחזור מוסיף רק רשומות חסרות; נתונים קיימים לא ישתנו. קבלות ממוספרות אינן משוחזרות ישירות.",[{text:"ביטול",style:"cancel"},{text:"בחירת קובץ ושחזור",onPress:()=>void restoreLocalBackup()}])}><Ionicons name="cloud-upload-outline" size={18} color={theme.primary}/><Text style={s.secondaryText}>{backupRestoreBusy?"משחזר…":"שחזור בטוח מגיבוי"}</Text></Pressable>
   </View>
 
   <View style={s.card}>
