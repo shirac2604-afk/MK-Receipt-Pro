@@ -3,11 +3,15 @@ import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import {stagingRecoverySources} from "./staging-recovery-overlay.mjs";
 
-const source=fs.readFileSync("src/auth/AuthService.ts","utf8");
+const alreadyStaged=process.env.PHASE15_EXPECT_STAGING==="1";
+const source=alreadyStaged?fs.readFileSync("src/auth/AuthService.ts","utf8"):
+  stagingRecoverySources(process.cwd())["src/auth/AuthService.ts"]
+    .replace('PASSWORD_RESET_REDIRECT_URL="mkreceiptpro://auth/recovery"', 'PASSWORD_RESET_REDIRECT_URL="mkreceiptprotest://auth/recovery"');
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 
-function makeService({verifyError=null,verifiedEmail="test@example.invalid"}={}){
+function makeService({verifyError=null,verifiedEmail="test@example.invalid",backend="https://ymcmmvnfrfntmllytpyu.supabase.co"}={}){
   const calls=[];
   const email="test@example.invalid";
   const fakeRequire=id=>{
@@ -21,7 +25,7 @@ function makeService({verifyError=null,verifiedEmail="test@example.invalid"}={})
       }};
     }};
     if(id==="../lib/supabase")return {supabase:{auth:{signOut:async options=>{calls.push(["main-signout",options.scope]);return {error:null};}}}};
-    if(id==="../config/supabasePublic")return {SUPABASE_URL:"https://example.invalid",SUPABASE_PUBLISHABLE_KEY:"dummy"};
+    if(id==="../config/supabasePublic")return {SUPABASE_URL:backend,SUPABASE_PUBLISHABLE_KEY:"dummy"};
     if(id==="./passwordPolicy")return {MAX_PASSWORD_LENGTH:128,validateNewPassword:()=>null,validatePasswordNotLeaked:async()=>null};
     throw new Error(`Unexpected import: ${id}`);
   };
@@ -52,4 +56,11 @@ test("invalid, rejected or identity-mismatched code never opens the password for
     assert.equal(service.hasPendingPasswordRecovery(),false);
     assert.equal(calls.some(call=>call[0]==="main-signout"),false);
   }
+});
+
+test("even with the Staging overlay present, another backend cannot verify a code",async()=>{
+  const {service,calls,email}=makeService({backend:"https://example.invalid"});
+  await assert.rejects(service.beginPasswordRecoveryWithCode(email,"123456"),/AUTH_RECOVERY_INVALID_CODE/);
+  assert.equal(service.hasPendingPasswordRecovery(),false);
+  assert.deepEqual(calls,[]);
 });

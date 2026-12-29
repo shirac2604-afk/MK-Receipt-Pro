@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {stagingRecoverySources} from "./staging-recovery-overlay.mjs";
 
 const PRODUCTION_PACKAGE="il.mkreceiptpro.android";
 const STAGING_PACKAGE="il.mkreceiptpro.android.staging";
@@ -29,13 +30,17 @@ export function prepareSideBySide(root){
   app.expo.name="MK Receipt Pro בדיקה";
   app.expo.scheme="mkreceiptprotest";
   app.expo.android.package=STAGING_PACKAGE;
-  const stagedSource=source
+  // Validate every overlay before writing anything to the isolated build directory.
+  const recoverySources=stagingRecoverySources(root);
+  const stagedSource=recoverySources["src/auth/AuthService.ts"]
     .replace(PRODUCTION_CALLBACK,STAGING_CALLBACK)
     .replace('url.protocol!=="mkreceiptpro:"','url.protocol!=="mkreceiptprotest:"')
     .replace('url.protocol==="mkreceiptpro:"','url.protocol==="mkreceiptprotest:"');
   assert.doesNotMatch(stagedSource,/mkreceiptpro:\/\/auth\/recovery|url[.]protocol[!=]==?"mkreceiptpro:"/);
   fs.writeFileSync(path.join(root,"app.json"),JSON.stringify(app,null,2)+"\n");
   fs.writeFileSync(path.join(root,"src/auth/AuthService.ts"),stagedSource);
+  fs.writeFileSync(path.join(root,"src/context/AuthContext.tsx"),recoverySources["src/context/AuthContext.tsx"]);
+  fs.writeFileSync(path.join(root,"src/screens/AuthScreen.tsx"),recoverySources["src/screens/AuthScreen.tsx"]);
   fs.writeFileSync(path.join(root,"src/config/supabasePublic.ts"),staging);
   return {package:STAGING_PACKAGE,scheme:app.expo.scheme,callback:STAGING_CALLBACK,version:app.expo.version};
 }

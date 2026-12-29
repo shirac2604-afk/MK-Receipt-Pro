@@ -2,6 +2,12 @@
 
 Issue #52. The 23 December 2026 device test established that Supabase Staging sent a reset email and verified its link (HTTP 303), but Chrome showed a blank page instead of opening the separate Staging app. The signed APK manifest contains `mkreceiptprotest` with a BROWSABLE VIEW intent filter. This fallback lets the owner type an email OTP inside the Staging app without passing a recovery URL through Chrome.
 
+## Production separation
+
+The existing Production Android source, link-only UI, and Phase 15 static gate remain unchanged. The exact reviewed fallback hunks are applied only by the existing side-by-side Staging preparation script to the isolated APK build workspace, after validating the dedicated test package, backend and callback. Every hunk must match exactly once or the build stops. The staged method also rejects any other backend/callback before contacting authentication. The tests exercise both isolation and invalid/mismatched codes.
+
+**No Staging APK or device acceptance yet.** The Staging email template still needs to be configured; if the hosted mail configuration blocks editing, use an approved Staging-only mail configuration and verify a single test email before building or testing the fallback. Never alter Production mail settings.
+
 ## Staging email configuration
 
 Only in Supabase project `ymcmmvnfrfntmllytpyu`, open Authentication → Email Templates → Reset password. Include `{{ .Token }}` as a one-time code in the message. A minimal Staging-only body is:
