@@ -11,7 +11,7 @@ Target: **MK-Receipt-Pro-Phase9-Staging** (project `ymcmmvnfrfntmllytpyu`) only.
 
 ## Change
 
-Run [20261222_remove_legacy_signup_trigger.sql](20261222_remove_legacy_signup_trigger.sql) with the Supabase migration tool against **Staging only**. It checks the exact legacy trigger/function before removing the trigger. The write guard, RLS, production Auth, and existing data remain intact. Do not insert a user directly into `auth.users`.
+The one-off Staging repair is retained as [non-executable history](../../docs/archive/legacy-sql/supabase/staging/20261222_remove_legacy_signup_trigger.sql.md). Do not replay it against any database. If a similar problem recurs, review the actual Staging schema and propose a new approved migration. Do not insert a user directly into `auth.users`.
 
 ## Verify
 

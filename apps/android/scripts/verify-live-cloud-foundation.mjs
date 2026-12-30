@@ -1,6 +1,7 @@
+// Historical source checks only: archived SQL is inert and is not evidence of the current database schema.
 import fs from "node:fs";
 const files=[
- "cloud/sql/002_auth_rls.sql","src/lib/supabase.ts","src/auth/AuthService.ts",
+ "../../docs/archive/legacy-sql/apps/android/cloud/sql/002_auth_rls.sql.md","src/lib/supabase.ts","src/auth/AuthService.ts",
  "src/context/AuthContext.tsx","src/data/supabase/BusinessRepository.ts",
  "src/data/supabase/LiveDataRepository.ts","src/data/supabase/DeviceRepository.ts",
  "src/data/supabase/ReceiptNumberRepository.ts","src/screens/AuthScreen.tsx",
@@ -8,7 +9,7 @@ const files=[
 ];
 let ok=0;
 for(const f of files){const p=fs.existsSync(f);console.log(p?"PASS":"FAIL",f);if(p)ok++}
-const sql=fs.readFileSync("cloud/sql/002_auth_rls.sql","utf8");
+const sql=fs.readFileSync("../../docs/archive/legacy-sql/apps/android/cloud/sql/002_auth_rls.sql.md","utf8");
 const sup=fs.readFileSync("src/lib/supabase.ts","utf8");
 const live=fs.readFileSync("src/data/supabase/LiveDataRepository.ts","utf8");
 const checks=[

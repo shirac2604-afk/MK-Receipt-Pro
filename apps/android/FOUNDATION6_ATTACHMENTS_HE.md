@@ -1,5 +1,7 @@
 # Foundation 6 — אסמכתאות להוצאות
 
+> **תיעוד היסטורי בלבד — אסור להריץ SQL ישן.** שינויי סכימת Supabase מתבצעים רק באמצעות migrations שנבדקו ואושרו תחת `supabase/migrations/`. אין להקים מסד חדש לפי מסמך זה.
+
 נוסף:
 - צילום אסמכתא מהמצלמה
 - בחירת תמונה מהגלריה
@@ -9,11 +11,5 @@
 - פתיחת אסמכתא באמצעות Signed URL זמני
 - RLS על storage.objects לפי business_id
 
-## לפני בדיקה
-1. ב Supabase Dashboard > Storage צור bucket בשם:
-   expense-attachments
-2. השאר אותו PRIVATE.
-3. ב SQL Editor הרץ:
-   cloud/sql/003_expense_attachments_storage.sql
-
-לאחר מכן אפשר לבדוק צילום/גלריה ושמירת הוצאה.
+## בדיקת תשתית קיימת בלבד
+יש לוודא ב-Staging שה-bucket `expense-attachments` פרטי ומוגן ב-RLS. אין להריץ את קובץ ה-SQL ההיסטורי, שאורכב במסגרת #100.

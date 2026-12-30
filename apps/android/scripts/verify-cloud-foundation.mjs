@@ -1,6 +1,7 @@
+// Historical source checks only: archived SQL is inert and is not evidence of the current database schema.
 import fs from "node:fs";
 const required=[
- "cloud/sql/001_shared_database.sql",
+ "../../docs/archive/legacy-sql/apps/android/cloud/sql/001_shared_database.sql.md",
  "src/config/cloud.ts",
  "src/data/cloud/CloudApiClient.ts",
  "src/data/cloud/CloudSyncRepository.ts",
@@ -10,7 +11,7 @@ const required=[
 ];
 let ok=0;
 for(const f of required){const pass=fs.existsSync(f);console.log(pass?"PASS":"FAIL",f);if(pass)ok++}
-const sql=fs.readFileSync("cloud/sql/001_shared_database.sql","utf8");
+const sql=fs.readFileSync("../../docs/archive/legacy-sql/apps/android/cloud/sql/001_shared_database.sql.md","utf8");
 const api=fs.readFileSync("src/data/cloud/CloudApiClient.ts","utf8");
 const security=fs.readFileSync("CLOUD_SECURITY_RULES_HE.md","utf8");
 const checks=[
