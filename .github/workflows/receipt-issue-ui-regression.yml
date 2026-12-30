@@ -7,6 +7,15 @@ on:
       - apps/windows/apps/desktop/electron/ipc/databaseHandlers.ts
       - apps/windows/apps/desktop/renderer/src/main.tsx
       - apps/windows/tests/issuedReceiptPdfAccess.test.ts
+      - apps/windows/tests/nativeReceiptRequest.test.ts
+      - apps/windows/apps/desktop/renderer/src/pendingNativeReceipt.ts
+      - apps/windows/apps/desktop/electron/main/SupabaseCloudService.ts
+      - apps/android/src/data/supabase/PendingNativeReceipt.ts
+      - apps/android/src/data/supabase/nativeReceiptMarker.ts
+      - apps/android/scripts/test-native-receipt-marker.mjs
+      - apps/android/src/data/supabase/ReceiptRepository.ts
+      - supabase/migrations/*_native_receipt_idempotency.sql
+      - scripts/test-native-receipt-idempotency.sh
       - apps/android/src/screens/ReceiptsScreen.tsx
       - apps/android/src/screens/StudentCloudScreen.tsx
       - apps/android/src/screens/DashboardScreen.tsx
@@ -30,7 +39,7 @@ jobs:
           cache-dependency-path: apps/windows/package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
-      - run: npx vitest run tests/issuedReceiptPdfAccess.test.ts
+      - run: npx vitest run tests/issuedReceiptPdfAccess.test.ts tests/nativeReceiptRequest.test.ts
       - run: npm run test:receipt-core-smoke
       - run: npm run test:pdf-smoke
 
@@ -47,4 +56,26 @@ jobs:
           cache: npm
           cache-dependency-path: apps/android/package-lock.json
       - run: npm ci --no-audit --no-fund
+      - run: node --experimental-strip-types --test scripts/test-native-receipt-marker.mjs
       - run: npm run release:check
+
+  native-atomic-rpc:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: receipt_idempotency_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: fixture-only
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: bash scripts/test-native-receipt-idempotency.sh

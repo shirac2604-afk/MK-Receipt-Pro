@@ -85,6 +85,7 @@ export interface CustomerDuplicateMatch {
 
 
 export interface IssueReceiptInput {
+  nativeRequest?: {requestId:string;businessId:string;deviceId:string};
   clientName: string;
   clientPhone?: string;
   clientEmail?: string;

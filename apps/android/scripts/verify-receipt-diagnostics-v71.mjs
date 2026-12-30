@@ -8,7 +8,7 @@ const checks=[
  [pkg.version==="1.0.0-foundation.7.1","version 7.1"],
  [fmt.includes("details:"),"Supabase details formatting"],
  [fmt.includes("hint:"),"Supabase hint formatting"],
- [repo.includes("שלב הקצאת מספר קבלה נכשל"),"reservation-stage diagnostics"],
+ [repo.includes("RECEIPT_PENDING_DEVICE_CHANGED"),"pending request device diagnostics"],
  [repo.includes("שלב הנפקת הקבלה בענן נכשל"),"RPC-stage diagnostics"],
  [nav.includes("useSafeAreaInsets"),"safe-area hook"],
  [nav.includes("Math.max(insets.bottom,10)"),"Android bottom inset"],

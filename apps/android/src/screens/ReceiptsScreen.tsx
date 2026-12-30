@@ -1,3 +1,4 @@
+import {beginNativeReceipt,acknowledgeNativeReceipt} from "../data/supabase/PendingNativeReceipt";
 import React,{useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {Alert,FlatList,Modal,Pressable,RefreshControl,StyleSheet,Text,TextInput,View} from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -69,19 +70,32 @@ export default function ReceiptsScreen(){
   issueLock.current=true;
   setBusy(true);
   try{
-   setProgress("מנפיק קבלה בענן…");
-   const receipt=await repo.issue({customerId:selectedCustomerId,clientName,clientPhone,clientEmail,description,amountAgorot:agorot,paymentDate,paymentMethod,referenceNumber});
-   setItems(current=>[receipt,...current.filter(x=>x.id!==receipt.id)]);
-   try{
-    const result=await createStoreAndOptionallyShareReceiptPdf({businessId,receipt,repository:repo,share:true,onProgress:stage=>setProgress(progressLabel(stage))});
-    if(result.receipt?.id){setItems(current=>current.filter(Boolean).map(x=>x.id===receipt.id?result.receipt:x));}
-    Alert.alert("הקבלה הונפקה",`קבלה ${receipt.receiptNumber} הונפקה וה-PDF נשמר בענן.`);
-   }catch(pdfError){
-    Alert.alert("הקבלה הונפקה",`קבלה ${receipt.receiptNumber} נשמרה, אך ה-PDF לא נשמר.\n\n${formatUnknownError(pdfError)}\n\nאפשר ליצור אותו מחדש מההיסטוריה.`);
+   const {pending,reused}=await beginNativeReceipt(businessId);
+   if(reused){
+    const resume=await new Promise<boolean>(resolve=>Alert.alert("פעולה קודמת ממתינה","יש להמשיך את אותו ניסיון הפקה בלבד. אם הקבלה כבר הופקה, יוצגו פרטיה המקוריים.",[{text:"חזרה",style:"cancel",onPress:()=>resolve(false)},{text:"המשך ניסיון קודם",onPress:()=>resolve(true)}],{cancelable:false}));
+    if(!resume)return;
    }
+   setProgress("מנפיק קבלה בענן…");
+   const receipt=await repo.issue({customerId:selectedCustomerId,clientName,clientPhone,clientEmail,description,amountAgorot:agorot,paymentDate,paymentMethod,referenceNumber},pending.requestId,pending.deviceId);
+   setItems(current=>[receipt,...current.filter(x=>x.id!==receipt.id)]);
+   let message=`קבלה ${receipt.receiptNumber} — ${receipt.clientName}, ${(receipt.amountAgorot/100).toFixed(2)} ₪.`;
+   if(receipt.status==="cancelled"){
+    message+=" הקבלה כבר בוטלה; לא הופקה קבלה נוספת.";
+   }else{
+    try{
+     const result=await createStoreAndOptionallyShareReceiptPdf({businessId,receipt,repository:repo,share:true,onProgress:stage=>setProgress(progressLabel(stage))});
+     if(result.receipt?.id){setItems(current=>current.filter(Boolean).map(x=>x.id===receipt.id?result.receipt:x));}
+     message+=" ה-PDF שמור בענן.";
+    }catch(pdfError){
+     message+=` הקבלה נשמרה אך ה-PDF דורש טיפול מההיסטוריה.\n${formatUnknownError(pdfError)}`;
+    }
+   }
+   // Do not clear until the operator has seen the authoritative result.
+   await new Promise<void>(resolve=>Alert.alert(reused?"תוצאת ניסיון קודם":"הקבלה נשמרה",message,[{text:"אישור",onPress:resolve}],{cancelable:false}));
+   await acknowledgeNativeReceipt(businessId,pending.requestId);
    setSelectedCustomerId(null);setClientName("");setClientPhone("");setClientEmail("");setDescription("");setAmount("");setReferenceNumber("");setPaymentDate(today());setPaymentMethod("cash");
    await load();
-  }catch(e){Alert.alert("הפקת קבלה נכשלה",formatUnknownError(e))}
+  }catch(e){Alert.alert("הפקת קבלה טרם אושרה",formatUnknownError(e)+"\nאין להתחיל קבלה חדשה; יש להמשיך את הניסיון הקודם.")}
   finally{issueLock.current=false;setProgress("");setBusy(false)}
  }
 

@@ -40,6 +40,7 @@ if "consume_receipt_reservation" in client_text:
 
 for active_rpc in (
     "issue_receipt_from_reservation",
+    "issue_native_receipt",
     "cancel_receipt_cloud",
     "register_device",
     "reserve_receipt_number",

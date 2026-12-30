@@ -233,7 +233,7 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
   errorSink=(module,error)=>databaseService.recordError(module,error);
   let receiptIssueInFlight=false;
   const receiptCancelInFlight=new Set<string>();
-  // The just-issued local receipt and its cloud row use different IDs.
+  // Legacy local receipts may use different IDs; native retries use the cloud ID.
   // This session-only mapping is checked against the active business before use.
   const issuedReceiptIds=new Map<string,{cloudId:string;businessId:string;pdfUploaded:boolean}>();
   function issuedReceiptForCurrentBusiness(receiptId:string){
@@ -390,17 +390,26 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
       const parsed=parseIssueReceiptInput(input);
       const cloudStatus=supabaseCloud.getStatus();
       if(!cloudStatus.connected)throw new Error("CLOUD_CONNECTION_REQUIRED_FOR_RECEIPT");
-      const cloudReceipt=await supabaseCloud.issueReceipt(parsed);
-      const localResult=await databaseService.issueReceipt(parsed,cloudReceipt.receiptNumber);
-      if(!cloudStatus.businessId)throw new Error("CLOUD_NO_BUSINESS_MEMBERSHIP");
+      if(!parsed.nativeRequest)throw new Error("RECEIPT_REQUEST_ID_REQUIRED");
+      const cloudReceipt=await supabaseCloud.issueReceipt(parsed,parsed.nativeRequest);
+      if(!cloudStatus.businessId||supabaseCloud.getStatus().businessId!==cloudStatus.businessId)throw new Error("RECEIPT_PENDING_SCOPE_CHANGED");
+      const canonical=await supabaseCloud.getReceiptById(cloudReceipt.id);
+      const core=await supabaseCloud.getReceiptCoreStatus();
+      if(canonical.originalPdfPath||canonical.status==="cancelled"){
+        return {receipt:canonical,nextReceiptNumber:core.nextReceiptNumber,pdfCreated:Boolean(canonical.originalPdfPath),pdfPath:null};
+      }
+      // Recover using the committed cloud fields, not the retry form values.
+      const localInput={clientName:canonical.clientName,description:canonical.description,amountAgorot:canonical.amountAgorot,paymentDate:canonical.paymentDate,paymentMethod:canonical.paymentMethod,
+        ...(canonical.clientPhone?{clientPhone:canonical.clientPhone}:{}),...(canonical.clientEmail?{clientEmail:canonical.clientEmail}:{}),...(canonical.referenceNumber?{referenceNumber:canonical.referenceNumber}:{})};
+      const localResult=await databaseService.issueReceipt(localInput,canonical.receiptNumber,{id:canonical.id,issuedAt:canonical.issuedAt});
       const issued={cloudId:cloudReceipt.id,businessId:cloudStatus.businessId,pdfUploaded:false};
       issuedReceiptIds.set(localResult.receipt.id,issued);
       if(issuedReceiptIds.size>100)issuedReceiptIds.delete(issuedReceiptIds.keys().next().value!);
       if(localResult.pdfCreated&&localResult.pdfPath){
         try{await supabaseCloud.uploadReceiptPdf(cloudReceipt.id,cloudReceipt.receiptNumber,localResult.pdfPath);issued.pdfUploaded=true}
-        catch(error){console.warn("Cloud receipt PDF upload failed",error);return {...localResult,warningCode:error instanceof Error?error.message:"CLOUD_RECEIPT_PDF_UPLOAD_FAILED"};}
+        catch(error){console.warn("Cloud receipt PDF upload failed",error);return {...localResult,receipt:canonical,nextReceiptNumber:core.nextReceiptNumber,warningCode:error instanceof Error?error.message:"CLOUD_RECEIPT_PDF_UPLOAD_FAILED"};}
       }
-      return localResult;
+      return {...localResult,receipt:canonical,nextReceiptNumber:core.nextReceiptNumber};
     }finally{receiptIssueInFlight=false;}
   }, input));
   ipcMain.handle("receipts:search", (event,input) => handle(event, () => {
