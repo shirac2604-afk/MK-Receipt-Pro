@@ -164,7 +164,7 @@ function errorResult(error: unknown): ApiResult<never> {
   if (code === "OPEN_FORMAT_SNAPSHOT_TOO_LARGE")
     return apiFailure("OPEN_FORMAT_ERROR", "היקף הנתונים חורג ממגבלת הייצוא המאומת. לא נוצר קובץ חלקי; יש לפנות לתמיכה.", false);
   if (code.startsWith("OPEN_FORMAT_SEQUENCE_GAP:"))
-    return apiFailure("OPEN_FORMAT_ERROR", "נמצא חור ברצף הקבלות: "+code.split(":")[1].trim()+". הייצוא נעצר; אין לשנות או להשלים מספרי קבלות ידנית.", false);
+    return apiFailure("OPEN_FORMAT_ERROR", "נמצא חור ברצף הקבלות: "+code.slice("OPEN_FORMAT_SEQUENCE_GAP:".length).trim()+". הייצוא נעצר; אין לשנות או להשלים מספרי קבלות ידנית.", false);
   if (code.startsWith("OPEN_FORMAT_SEQUENCE_DUPLICATE_OR_INVALID:") || code === "OPEN_FORMAT_SEQUENCE_INCONSISTENT")
     return apiFailure("OPEN_FORMAT_ERROR", "רצף הקבלות בענן אינו תקין או אינו תואם למונה. הייצוא נעצר.", false);
   if (code === "OPEN_FORMAT_INVALID_DATE_RANGE") return apiFailure("OPEN_FORMAT_ERROR", "טווח התאריכים אינו תקין.");
