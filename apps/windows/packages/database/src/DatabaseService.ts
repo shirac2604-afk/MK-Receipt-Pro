@@ -15,11 +15,10 @@ import { HealthService } from "../../application/src/HealthService";
 import type { FullHealthReport, ErrorLogRecord, SecurityStatus, DiagnosticPreview, DiagnosticPackageResult, QaReport, QaExportResult } from "./types";
 import { DiagnosticService } from "../../diagnostics/src/DiagnosticService";
 import { QaService } from "../../qa/src/QaService";
-import { OpenFormatService } from "../../tax-open/src/OpenFormatService";
 import { SimulatorSubmissionPackageService } from "../../tax-open/src/SimulatorSubmissionPackageService";
 import { SimulatorOfficialResultService } from "../../tax-open/src/SimulatorOfficialResultService";
 import { TaxRegistrationDossierService } from "../../tax-open/src/TaxRegistrationDossierService";
-import type { OpenFormatExportInput, OpenFormatExportResult, ExpenseInput, ExpenseUpdateInput, ExpenseSearchFilters, ExpenseRecord, ExpenseSummary, ReceiptTemplateInput, ReceiptTemplateRecord, PaymentMethod } from "./types";
+import type { ExpenseInput, ExpenseUpdateInput, ExpenseSearchFilters, ExpenseRecord, ExpenseSummary, ReceiptTemplateInput, ReceiptTemplateRecord, PaymentMethod } from "./types";
 
 export class DatabaseService {
   private connection: DatabaseConnection | null = null;
@@ -33,7 +32,6 @@ export class DatabaseService {
   private healthService: HealthService | null = null;
   private diagnosticService: DiagnosticService | null = null;
   private qaService: QaService | null = null;
-  private openFormatService: OpenFormatService | null = null;
   private userDataPath: string | null = null;
   private documentsPath: string | null = null;
   private resourcesPath: string | null = null;
@@ -59,7 +57,6 @@ export class DatabaseService {
     this.healthService = new HealthService(this.connection,userDataPath,this.documentsPath);
     this.diagnosticService = new DiagnosticService({ getDatabaseHealth:()=>this.getHealth(), runHealthCheck:()=>this.runFullHealthCheck(), getSecurityStatus:()=>this.getSecurityStatus(), listErrors:()=>this.listErrorLogs() });
     this.qaService = new QaService({ getDatabaseHealth:()=>this.getHealth(), runFullHealthCheck:()=>this.runFullHealthCheck(), getReceiptStatus:()=>this.getReceiptCoreStatus(), getBackupOverview:()=>this.getBackupOverview(), appVersion:"1.1.0", buildNumber:"local" });
-    this.openFormatService = new OpenFormatService(this.connection,()=>{const b=this.settingsRepository?.get();if(!b)throw new Error("BUSINESS_SETTINGS_MISSING");return b;});
   }
 
 
@@ -116,7 +113,6 @@ export class DatabaseService {
   getExpenseAttachmentPath(id:string):string|null { return this.getExpenseById(id)?.attachmentPath??null; }
   private mapExpense(row:any):ExpenseRecord{return{id:row.id,expenseDate:row.expense_date,supplierName:row.supplier_name,amountAgorot:row.amount_agorot,category:row.category,paymentMethod:row.payment_method,notes:row.notes,attachmentPath:row.attachment_path,attachmentOriginalName:row.attachment_original_name,createdAt:row.created_at,updatedAt:row.updated_at};}
 
-  exportOpenFormat(input:OpenFormatExportInput):OpenFormatExportResult { if(!this.openFormatService)throw new Error("Database service is not initialized"); return this.openFormatService.export(input); }
   createSimulatorSubmissionPackage(exportFolder:string){ return new SimulatorSubmissionPackageService().create(exportFolder); }
   importSimulatorOfficialResult(submissionFolder:string,reportPath:string,input:import("../../tax-open/src/SimulatorOfficialResultService").SimulatorOfficialResultInput){ return new SimulatorOfficialResultService().import(submissionFolder,reportPath,input); }
   createTaxRegistrationDossier(submissionFolder:string,context:import("../../tax-open/src/TaxRegistrationDossierService").TaxRegistrationDossierContext){ return new TaxRegistrationDossierService().create(submissionFolder,context); }

@@ -9,6 +9,9 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, validateSupabaseConfig } from "
 import {MAX_PASSWORD_LENGTH,validateNewPasswordSecurity} from "./passwordPolicy";
 import type { PaymentMethod, ReceiptRecord, ReceiptSearchFilters, ReceiptSearchResult, CustomerRecord, CustomerProfile, CustomerCreateInput, CustomerUpdateInput, CustomerDuplicateQuery, CustomerDuplicateMatch, ReceiptCoreStatus, DateRangeReport, AnnualReport, MonthlyReportRow, ExpenseInput, ExpenseUpdateInput, ExpenseSearchFilters, ExpenseRecord, ExpenseSummary, BusinessSettingsInput, BusinessSettingsRecord, CancelReceiptResult, SupabaseCloudDevice } from "../../../../packages/database/src/types";
 import type { LessonRecord } from "../../../../packages/database/src/studentTypes";
+import type { OpenFormatExportInput, OpenFormatExportResult } from "../../../../packages/database/src/types";
+import { OpenFormatService } from "../../../../packages/tax-open/src/OpenFormatService";
+import { assertOpenFormatDateRange } from "../../../../packages/tax-open/src/OpenFormatCloudSnapshot";
 
 const MAX_CLOUD_EXPENSE_ATTACHMENT_BYTES=10*1024*1024;
 type VerifiedExpenseAttachmentExtension=".pdf"|".png"|".jpg"|".webp";
@@ -544,6 +547,31 @@ export class SupabaseCloudService {
     }
     const income=active.reduce((sum,row)=>sum+Number(row.amount_agorot??0),0);
     return {fromDate:filters.fromDate??null,toDate:filters.toDate??null,incomeAgorot:income,activeReceiptCount:active.length,cancelledReceiptCount:cancelled.length,averageReceiptAgorot:active.length?Math.round(income/active.length):0,months:[...monthMap.values()].sort((a,b)=>a.month.localeCompare(b.month))};
+  }
+
+  async exportOpenFormat(input:OpenFormatExportInput,deadline=Date.now()+30_000):Promise<OpenFormatExportResult>{
+    assertOpenFormatDateRange(input);
+    const assertWithinDeadline=()=>{if(Date.now()>=deadline)throw new Error("OPERATION_TIMEOUT");};
+    assertWithinDeadline();
+    const businessId=this.requireBusinessId("OPEN_FORMAT_CLOUD_REQUIRED");
+    const {deviceId,userId}=this.status;
+    if(!deviceId||!userId)throw new Error("OPEN_FORMAT_CLOUD_REQUIRED");
+    await this.assertCurrentDeviceActive(0);
+    const sameSession=()=>this.status.connected&&this.status.businessId===businessId&&
+      this.status.deviceId===deviceId&&this.status.userId===userId;
+    if(!sameSession())throw new Error("OPEN_FORMAT_CLOUD_REQUIRED");
+    assertWithinDeadline();
+    const {data,error}=await this.client.rpc("get_open_format_snapshot",{
+      p_business_id:businessId,p_device_id:deviceId,p_from_date:input.fromDate,p_to_date:input.toDate
+    });
+    if(error){
+      const known=["OPEN_FORMAT_ACCESS_DENIED","OPEN_FORMAT_SNAPSHOT_INCOMPLETE","OPEN_FORMAT_SNAPSHOT_TOO_LARGE","OPEN_FORMAT_INVALID_DATE_RANGE"];
+      throw new Error(known.includes(error.message)?error.message:"OPEN_FORMAT_CLOUD_FETCH_FAILED");
+    }
+    if(!sameSession()||!data||data.businessId!==businessId)throw new Error("OPEN_FORMAT_SNAPSHOT_INCOMPLETE");
+    // A late read must not create a file after the IPC deadline already expired.
+    assertWithinDeadline();
+    return new OpenFormatService().export(input,data);
   }
 
   async exportCloudReport(filters:ReportFilters,target:string,year?:number):Promise<string>{

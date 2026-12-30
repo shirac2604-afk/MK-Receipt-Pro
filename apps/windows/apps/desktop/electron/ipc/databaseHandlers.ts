@@ -157,6 +157,16 @@ function errorResult(error: unknown): ApiResult<never> {
   if (code === "BACKUP_VERIFICATION_FAILED") return apiFailure("BACKUP_VERIFICATION_FAILED", "הגיבוי נוצר אך לא עבר בדיקת תקינות.");
   if (code === "REGISTRATION_FIXTURE_SCRIPT_MISSING") return apiFailure("OPEN_FORMAT_ERROR", "מחולל חבילת הבדיקה אינו זמין בגרסה זו.", false);
   if (code.startsWith("REGISTRATION_FIXTURE_")) return apiFailure("OPEN_FORMAT_ERROR", `יצירת חבילת 2,006 הרשומות נכשלה: ${code}`, false);
+  if (code === "OPEN_FORMAT_CLOUD_REQUIRED" || code === "OPEN_FORMAT_ACCESS_DENIED")
+    return apiFailure("OPEN_FORMAT_ERROR", "יש להתחבר לענן עם חשבון ומכשיר מורשים לפני ייצוא מבנה אחיד.", false);
+  if (code === "OPEN_FORMAT_CLOUD_FETCH_FAILED" || code === "OPEN_FORMAT_SNAPSHOT_INCOMPLETE")
+    return apiFailure("OPEN_FORMAT_ERROR", "לא ניתן היה לאמת את כל נתוני העסק בענן. הייצוא נעצר ללא יצירת קובץ חדש.", false);
+  if (code === "OPEN_FORMAT_SNAPSHOT_TOO_LARGE")
+    return apiFailure("OPEN_FORMAT_ERROR", "היקף הנתונים חורג ממגבלת הייצוא המאומת. לא נוצר קובץ חלקי; יש לפנות לתמיכה.", false);
+  if (code.startsWith("OPEN_FORMAT_SEQUENCE_GAP:"))
+    return apiFailure("OPEN_FORMAT_ERROR", "נמצא חור ברצף הקבלות: "+code.split(":")[1].trim()+". הייצוא נעצר; אין לשנות או להשלים מספרי קבלות ידנית.", false);
+  if (code.startsWith("OPEN_FORMAT_SEQUENCE_DUPLICATE_OR_INVALID:") || code === "OPEN_FORMAT_SEQUENCE_INCONSISTENT")
+    return apiFailure("OPEN_FORMAT_ERROR", "רצף הקבלות בענן אינו תקין או אינו תואם למונה. הייצוא נעצר.", false);
   if (code === "OPEN_FORMAT_INVALID_DATE_RANGE") return apiFailure("OPEN_FORMAT_ERROR", "טווח התאריכים אינו תקין.");
   if (code === "OPEN_FORMAT_INVALID_BUSINESS_NUMBER") return apiFailure("OPEN_FORMAT_ERROR", "יש להשלים מספר עוסק בן 9 ספרות לפני ההפקה.");
   if (code.startsWith("OPEN_FORMAT_OUTPUT_PATH_TOO_LONG")) return apiFailure("OPEN_FORMAT_ERROR", "נתיב ההפקה ארוך מדי. בחר כונן או תיקייה קצרה, למשל D:\\ או כונן USB.", false);
@@ -272,15 +282,18 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
     const message=await shell.openPath(output); if(message)throw new Error("REGISTRATION_FIXTURE_OPEN_FAILED");
     return output;
   }));
-  ipcMain.handle("tax-open:export", (event,input) => handle(event, async () => {
+  ipcMain.handle("tax-open:export", (event,input) => {
+    const deadline=Date.now()+30_000;
+    return handle(event, async () => {
     const result=await dialog.showOpenDialog({title:"בחר כונן או תיקייה קצרה להפקת המבנה האחיד",properties:["openDirectory","createDirectory"]});
     if(result.canceled||!result.filePaths[0])return null;
+    if(Date.now()>=deadline)throw new Error("OPERATION_TIMEOUT");
     const selectedPath=result.filePaths[0];
     const targetRoot=process.platform==="win32"?path.parse(selectedPath).root:selectedPath;
     const probePath=path.join(targetRoot,`.mk-open-format-write-test-${process.pid}`);
     try{fs.mkdirSync(probePath,{recursive:false});fs.rmSync(probePath,{recursive:true,force:true});}
     catch{throw new Error("OPEN_FORMAT_TARGET_NOT_WRITABLE");}
-    const exported=databaseService.exportOpenFormat({fromDate:typeof input?.fromDate==="string"?input.fromDate:"",toDate:typeof input?.toDate==="string"?input.toDate:"",targetRoot});
+    const exported=await supabaseCloud.exportOpenFormat({fromDate:typeof input?.fromDate==="string"?input.fromDate:"",toDate:typeof input?.toDate==="string"?input.toDate:"",targetRoot},deadline);
     const report26PdfPath=path.join(exported.folderPath,"REPORT-2.6.pdf");
     const report54PdfPath=path.join(exported.folderPath,"REPORT-5.4.pdf");
     await renderHtmlFileToPdf(exported.report26Path,report26PdfPath);
@@ -299,7 +312,8 @@ export function registerDatabaseHandlers(databaseService: DatabaseService, cloud
     exported.report26PdfPath=report26PdfPath;
     exported.report54PdfPath=report54PdfPath;
     return exported;
-  },input));
+    },input);
+  });
   ipcMain.handle("tax-open:create-simulator-package", (event,input) => handle(event, async () => {
     const folder=typeof input?.folderPath==="string"?input.folderPath:""; if(!folder||!fs.existsSync(folder))throw new Error("INVALID_INPUT");
     return databaseService.createSimulatorSubmissionPackage(folder);
