@@ -53,6 +53,10 @@ The local request cooldown is user-interface load reduction only. It is not a su
 - Phase 5 automated gate: File Capability Hardening 10/10, Electron + renderer TypeScript PASS, `git diff --check` PASS.
 - Phase 6 automated gate: Android Boundary Hardening 11/11, Intrusion Hardening regression 10/10, Device Management regression 8/8, TypeScript PASS.
 
+## Supabase schema source policy (#100)
+
+Only reviewed files under `supabase/migrations/` may define schema changes. The archived SQL is commented historical evidence and must never be executed. The two explicitly allowlisted non-migration SQL files are a disposable CI fixture and a read-only Staging audit; neither is a schema deployment. The existing migration history is not a verified clean-install baseline (see SECURITY_PHASE7.md). No Production deployment or database mutation is authorized by repository cleanup.
+
 ## Do not commit
 
 Never commit service-role keys, secret keys, passwords, auth tokens, `.env` files, Android keystores, signing credentials, generated APK/AAB files, Windows installers, production backups or customer data.

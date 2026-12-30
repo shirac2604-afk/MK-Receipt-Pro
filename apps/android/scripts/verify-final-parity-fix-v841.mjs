@@ -1,5 +1,6 @@
+// Historical source checks only: archived SQL is inert and is not evidence of the current database schema.
 import fs from "node:fs";
-const sql=fs.readFileSync("cloud/sql/007_final_parity_cancel.sql","utf8");
+const sql=fs.readFileSync("../../docs/archive/legacy-sql/apps/android/cloud/sql/007_final_parity_cancel.sql.md","utf8");
 const repo=fs.readFileSync("src/data/supabase/ReceiptRepository.ts","utf8");
 const screen=fs.readFileSync("src/screens/ReceiptsScreen.tsx","utf8");
 const pkg=JSON.parse(fs.readFileSync("package.json","utf8"));

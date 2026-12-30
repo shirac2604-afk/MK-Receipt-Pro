@@ -3,21 +3,19 @@ name: Security Phase 10 Financial Integrity
 on:
   pull_request:
     paths:
-      - apps/android/cloud/sql/002_auth_rls.sql
-      - apps/android/cloud/sql/004_receipt_issuance.sql
+      - '**/*.sql'
+      - 'docs/archive/legacy-sql/**'
       - apps/android/src/data/supabase/ReceiptRepository.ts
       - apps/windows/apps/desktop/electron/main/SupabaseCloudService.ts
-      - supabase/migrations/20260823211133_security_phase10_receipt_write_boundary.sql
       - scripts/verify-security-phase10.py
       - .github/workflows/security-phase10-financial-integrity.yml
   push:
     branches: [main]
     paths:
-      - apps/android/cloud/sql/002_auth_rls.sql
-      - apps/android/cloud/sql/004_receipt_issuance.sql
+      - '**/*.sql'
+      - 'docs/archive/legacy-sql/**'
       - apps/android/src/data/supabase/ReceiptRepository.ts
       - apps/windows/apps/desktop/electron/main/SupabaseCloudService.ts
-      - supabase/migrations/20260823211133_security_phase10_receipt_write_boundary.sql
       - scripts/verify-security-phase10.py
       - .github/workflows/security-phase10-financial-integrity.yml
 

@@ -1,5 +1,6 @@
+// Historical source checks only: archived SQL is inert and is not evidence of the current database schema.
 import fs from "node:fs";
-const sql=fs.readFileSync("cloud/sql/004_receipt_issuance.sql","utf8");
+const sql=fs.readFileSync("../../docs/archive/legacy-sql/apps/android/cloud/sql/004_receipt_issuance.sql.md","utf8");
 const pkg=JSON.parse(fs.readFileSync("package.json","utf8"));
 const checks=[
  [pkg.version==="1.0.0-foundation.7.2","version 7.2"],

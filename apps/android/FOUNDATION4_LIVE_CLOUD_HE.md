@@ -1,5 +1,7 @@
 # MK Receipt Pro Android — Foundation 4
 
+> **תיעוד היסטורי בלבד — אסור להריץ SQL ישן.** שינויי סכימת Supabase מתבצעים רק באמצעות migrations שנבדקו ואושרו תחת `supabase/migrations/`. אין להקים מסד חדש לפי מסמך זה.
+
 בשלב זה נוספה תשתית ענן חיה עבור Supabase.
 
 ## מה נוסף
@@ -14,17 +16,8 @@
 - Repository אמיתי ללקוחות והוצאות
 - Device ID נפרד לכל התקנת Android
 
-## לפני שימוש
-1. צור פרויקט Supabase.
-2. ב SQL Editor הרץ לפי הסדר:
-   cloud/sql/001_shared_database.sql
-   cloud/sql/002_auth_rls.sql
-3. צור משתמש באפליקציה או ב Supabase Auth.
-4. צור רשומת business אחת.
-5. הוסף את המשתמש ל business_members עם role owner.
-6. צור קובץ .env לפי .env.example.
-7. התקן את תלויות הענן באמצעות npm run cloud:deps.
-8. הפעל npm run android.
+## הגדרה היסטורית (הוצאה משימוש)
+קובצי ה-bootstrap ההיסטוריים אורכבו במסגרת #100. אין להפעילם ואין ליצור סכימה או שיוך משתמשים לפי הוראות שלב זה. יש להשתמש בסביבת Staging קיימת ומאומתת.
 
 ## בטיחות
 אין Service Role Key באפליקציה.

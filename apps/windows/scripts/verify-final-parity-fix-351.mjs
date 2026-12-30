@@ -1,5 +1,6 @@
+// Historical source checks only: archived SQL is inert and is not evidence of the current database schema.
 import fs from "node:fs";
-const sql=fs.readFileSync("cloud/sql/007_final_parity_cancel.sql","utf8");
+const sql=fs.readFileSync("../../docs/archive/legacy-sql/apps/windows/cloud/sql/007_final_parity_cancel.sql.md","utf8");
 const ui=fs.readFileSync("apps/desktop/renderer/src/main.tsx","utf8");
 const svc=fs.readFileSync("apps/desktop/electron/main/SupabaseCloudService.ts","utf8");
 const pkg=JSON.parse(fs.readFileSync("package.json","utf8"));

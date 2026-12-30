@@ -1,6 +1,7 @@
+// Historical source checks only: archived SQL is inert and is not evidence of the current database schema.
 import fs from "node:fs";
 const pkg=JSON.parse(fs.readFileSync("package.json","utf8"));
-const sql=fs.readFileSync("cloud/sql/005_business_branding.sql","utf8");
+const sql=fs.readFileSync("../../docs/archive/legacy-sql/apps/android/cloud/sql/005_business_branding.sql.md","utf8");
 const svc=fs.readFileSync("src/services/BusinessBrandingService.ts","utf8");
 const repo=fs.readFileSync("src/data/supabase/BusinessRepository.ts","utf8");
 const screen=fs.readFileSync("src/screens/MoreScreen.tsx","utf8");

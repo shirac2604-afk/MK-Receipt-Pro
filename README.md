@@ -93,6 +93,7 @@ MK-Receipt-Pro/
 - **שלמות lockfiles:** Android ו-Windows משתמשים ב-lockfiles מלאים ותקינים; Phase 14 מריץ JSON integrity ו-`npm ci` כדי למנוע תיקון שקט או שכתוב של dependency state ב-CI.
 
 ## Supabase — מצב Security
+- `supabase/migrations/` הוא המקור היחיד לשינויי סכימה מאושרים. SQL ישן מחוץ לנתיב זה אורכב כטקסט שאסור להריץ (`docs/archive/legacy-sql/`). קובצי בדיקה/ביקורת מפורשים אינם migrations. ראו [כללי מסד הנתונים](supabase/README.md). אין בסיס מלא ומאומת להקמה מאפס; אין להריץ bootstrap היסטורי.
 - RLS פעיל ב-`businesses`, `business_members`, `customers`, `receipts`, `expenses`, `devices`, `receipt_sequences`, `receipt_number_reservations`.
 - Policies עסקיים משתמשים ב-`user_has_business_access(business_id)`; INSERT/UPDATE כוללים `WITH CHECK` במקומות המרכזיים.
 - `businesses UPDATE` מוגבל ל-owner/admin.
