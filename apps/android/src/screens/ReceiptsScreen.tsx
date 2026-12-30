@@ -91,7 +91,7 @@ export default function ReceiptsScreen(){
     }
    }
    // Do not clear until the operator has seen the authoritative result.
-   await new Promise<void>(resolve=>Alert.alert(reused?"תוצאת ניסיון קודם":"הקבלה נשמרה",message,[{text:"אישור",onPress:resolve}],{cancelable:false}));
+   await new Promise<void>(resolve=>Alert.alert(reused?"תוצאת ניסיון קודם":"הקבלה נשמרה",message,[{text:"אישור",onPress:()=>resolve()}],{cancelable:false}));
    await acknowledgeNativeReceipt(businessId,pending.requestId);
    setSelectedCustomerId(null);setClientName("");setClientPhone("");setClientEmail("");setDescription("");setAmount("");setReferenceNumber("");setPaymentDate(today());setPaymentMethod("cash");
    await load();

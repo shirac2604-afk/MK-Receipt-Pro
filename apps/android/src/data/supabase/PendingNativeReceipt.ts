@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import {uuid} from "expo-modules-core";
+import {randomUUID} from "expo-crypto";
 import {getCloudDeviceId} from "./DeviceRepository";
 import {nativeReceiptMarker} from "./nativeReceiptMarker";
 
@@ -7,7 +7,7 @@ const marker=nativeReceiptMarker({
  getItem:key=>SecureStore.getItemAsync(key),
  setItem:(key,value)=>SecureStore.setItemAsync(key,value),
  removeItem:key=>SecureStore.deleteItemAsync(key)
-},()=>uuid.v4());
+},randomUUID);
 
 export async function beginNativeReceipt(businessId:string){
  const deviceId=await getCloudDeviceId();
