@@ -6,6 +6,11 @@ on:
       - main
     paths:
       - apps/windows/packages/tax-open/**
+      - apps/windows/apps/desktop/electron/main/SupabaseCloudService.ts
+      - apps/windows/apps/desktop/electron/ipc/databaseHandlers.ts
+      - apps/windows/packages/database/src/DatabaseService.ts
+      - supabase/migrations/*_open_format_snapshot.sql
+      - scripts/test-open-format-snapshot.py
       - apps/windows/tests/taxOpenIsolatedExport.test.ts
       - .github/workflows/tax-open-isolated-export.yml
 
@@ -26,3 +31,28 @@ jobs:
         run: npm run typecheck
       - name: Export from synthetic receipt source
         run: npm run test -- tests/taxOpenIsolatedExport.test.ts
+
+  isolated-postgres-snapshot:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Test read-only snapshot on disposable PostgreSQL
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: python3 scripts/test-open-format-snapshot.py

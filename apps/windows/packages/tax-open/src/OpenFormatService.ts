@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import type { DatabaseConnection } from "../../database/src/DatabaseConnection";
-import type { BusinessSettingsRecord, OpenFormatExportInput, OpenFormatExportResult, PaymentMethod } from "../../database/src/types";
+import type { OpenFormatExportInput, OpenFormatExportResult, PaymentMethod } from "../../database/src/types";
 import { validateReceiptBatch } from "./ReceiptRecordComplianceValidator";
 import { auditOpenFormatHeaders, producerIdentityFromEnvironment } from "./OpenFormatHeaderComplianceValidator";
 import { auditOpenFormatBytes } from "./OpenFormatByteComplianceValidator";
@@ -12,10 +11,7 @@ import { auditReport26, type Report26DocumentType } from "./Report26ComplianceVa
 import { auditReport54 } from "./Report54ComplianceValidator";
 import { auditReceiptRecordFields } from "./ReceiptRecordFieldAudit";
 
-interface ExportReceiptRow {
-  id:string; receipt_number:number; payment_date:string; issued_at:string; client_name:string; client_phone:string|null;
-  amount_agorot:number; payment_method:PaymentMethod; reference_number:string|null; status:"active"|"cancelled";
-}
+import { validateOpenFormatSnapshot, type ExportReceiptRow, type OpenFormatBusiness } from "./OpenFormatCloudSnapshot";
 
 const OF_CONSTANT="&OF1.31&";
 const DOCUMENT_TYPE_RECEIPT="400";
@@ -43,7 +39,7 @@ function encodeIso88598(text:string):Buffer {
   return Buffer.from(bytes);
 }
 
-function c100(row:ExportReceiptRow,business:BusinessSettingsRecord,recordNumber:number,link:number):string {
+function c100(row:ExportReceiptRow,business:OpenFormatBusiness,recordNumber:number,link:number):string {
   const parts=[
     alpha("C100",4),numeric(recordNumber,9),safeBusinessNumber(business.businessNumber),numeric(DOCUMENT_TYPE_RECEIPT,3),alpha(row.receipt_number,20),
     localDate8(row.issued_at),time4(row.issued_at),alpha(row.client_name,50),alpha("",50),alpha("",10),alpha("",30),alpha("",8),alpha("",30),alpha("",2),
@@ -54,7 +50,7 @@ function c100(row:ExportReceiptRow,business:BusinessSettingsRecord,recordNumber:
   const result=parts.join(""); if(result.length!==444)throw new Error(`OPEN_FORMAT_100C_LENGTH_${result.length}`); return result;
 }
 
-function d120(row:ExportReceiptRow,business:BusinessSettingsRecord,recordNumber:number,link:number):string {
+function d120(row:ExportReceiptRow,business:OpenFormatBusiness,recordNumber:number,link:number):string {
   const parts=[
     alpha("D120",4),numeric(recordNumber,9),safeBusinessNumber(business.businessNumber),numeric(DOCUMENT_TYPE_RECEIPT,3),alpha(row.receipt_number,20),numeric(1,4),paymentCode(row.payment_method),
     numeric("",10),numeric("",10),numeric("",15),numeric("",10),numeric("",8),
@@ -63,11 +59,11 @@ function d120(row:ExportReceiptRow,business:BusinessSettingsRecord,recordNumber:
   const result=parts.join(""); if(result.length!==222)throw new Error(`OPEN_FORMAT_120D_LENGTH_${result.length}`); return result;
 }
 
-function a100(business:BusinessSettingsRecord,exportId:string,recordNumber:number):string {
+function a100(business:OpenFormatBusiness,exportId:string,recordNumber:number):string {
   const result=[alpha("A100",4),numeric(recordNumber,9),safeBusinessNumber(business.businessNumber),numeric(exportId,15),alpha(OF_CONSTANT,8),alpha("",50)].join("");
   if(result.length!==95)throw new Error(`OPEN_FORMAT_100A_LENGTH_${result.length}`); return result;
 }
-function z900(business:BusinessSettingsRecord,exportId:string,recordNumber:number,total:number):string {
+function z900(business:OpenFormatBusiness,exportId:string,recordNumber:number,total:number):string {
   const result=[alpha("Z900",4),numeric(recordNumber,9),safeBusinessNumber(business.businessNumber),numeric(exportId,15),alpha(OF_CONSTANT,8),numeric(total,15),alpha("",50)].join("");
   if(result.length!==110)throw new Error(`OPEN_FORMAT_900Z_LENGTH_${result.length}`); return result;
 }
@@ -88,7 +84,7 @@ function parseBusinessAddress(value:string|undefined|null):ParsedBusinessAddress
   return {street,houseNumber,city,postalCode};
 }
 
-function iniA000(input:OpenFormatExportInput,business:BusinessSettingsRecord,exportId:string,totalRecords:number,outputFolder:string,started:Date):string {
+function iniA000(input:OpenFormatExportInput,business:OpenFormatBusiness,exportId:string,totalRecords:number,outputFolder:string,started:Date):string {
   const address=parseBusinessAddress(business.address); const year=String(started.getFullYear()).slice(-2);
   const environmentProducer=producerIdentityFromEnvironment(TAX_SOFTWARE_EDITION);
   const producer={
@@ -116,14 +112,12 @@ function reportSoftwareIdentification():string{return `${TAX_REGISTERED_SOFTWARE
 function reportShell(title:string,body:string):string{return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>${title}</title><style>@page{size:A4;margin:12mm 12mm 14mm}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Arial,sans-serif;color:#111827;direction:rtl;font-size:10.5px;line-height:1.25}main{width:100%}h1{text-align:center;font-size:18px;margin:0 0 10px}.authority{text-align:left;font-size:9px;border-bottom:1px solid #777;padding-bottom:4px;margin-bottom:8px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;margin:8px 0}.meta>*{white-space:nowrap}table{border-collapse:collapse;width:100%;margin-top:8px;page-break-inside:auto}thead{display:table-header-group}tr{page-break-inside:avoid;page-break-after:auto}th,td{border:1px solid #444;padding:3px 5px;text-align:right;vertical-align:middle}th{background:#f1f5f9;font-weight:700}.total{font-weight:bold;background:#f8fafc}.notice{margin-top:8px;padding:6px;border:1px solid #9aa6b8;font-size:9px}.print-note{margin-top:8px;font-size:8.5px;color:#374151}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><main><div class="authority">רשות המסים בישראל — הוראות להפקת קבצים במבנה אחיד, גרסה 1.31</div><h1>${title}</h1>${body}<div class="print-note">תוכנה: ${reportSoftwareIdentification()}</div></main></body></html>`;}
 
 export class OpenFormatService {
-  constructor(private readonly connection:DatabaseConnection,private readonly getBusiness:()=>BusinessSettingsRecord){ }
-  export(input:OpenFormatExportInput):OpenFormatExportResult {
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(input.fromDate)||!/^\d{4}-\d{2}-\d{2}$/.test(input.toDate)||input.fromDate>input.toDate)throw new Error("OPEN_FORMAT_INVALID_DATE_RANGE");
-    if(!fs.existsSync(input.targetRoot))fs.mkdirSync(input.targetRoot,{recursive:true});
-    const business=this.getBusiness(); if(!/^\d{9}$/.test(business.businessNumber.replace(/\D/g,"")))throw new Error("OPEN_FORMAT_INVALID_BUSINESS_NUMBER");
-    const rows=this.connection.prepare(`SELECT id,receipt_number,payment_date,issued_at,client_name,client_phone,amount_agorot,payment_method,reference_number,status FROM receipts WHERE payment_date>=? AND payment_date<=? ORDER BY receipt_number`).all(input.fromDate,input.toDate) as unknown as ExportReceiptRow[];
+  export(input:OpenFormatExportInput,snapshot:unknown):OpenFormatExportResult {
+    const {business,rows,audit:cloudSnapshot}=validateOpenFormatSnapshot(snapshot,input);
+    if(!/^\d{9}$/.test(business.businessNumber.replace(/\D/g,"")))throw new Error("OPEN_FORMAT_INVALID_BUSINESS_NUMBER");
     const compliance=validateReceiptBatch(rows);
     if(!compliance.valid){ const detail=compliance.errors.slice(0,10).map(i=>`${i.code}: קבלה ${i.receiptNumber} — ${i.message}`).join(" | "); throw new Error(`OPEN_FORMAT_CONTENT_VALIDATION_FAILED: ${detail}`); }
+    if(!fs.existsSync(input.targetRoot))fs.mkdirSync(input.targetRoot,{recursive:true});
     let now=new Date(); const exportId=String(BigInt('1'+crypto.randomBytes(7).toString('hex').replace(/[a-f]/g,'').padEnd(14,'7').slice(0,14))).slice(0,15).padStart(15,'1');
     const allocatedPath=allocateOpenFormatFolder({targetRoot:input.targetRoot,businessNumber:business.businessNumber,productionDate:now});
     const folder=allocatedPath.folderPath;
@@ -196,6 +190,7 @@ export class OpenFormatService {
       valid:productionIssues.length===0,
       generatedAt:now.toISOString(),
       source:"application_database",
+      cloudSnapshot,
       fixture:false,
       business:{businessName:business.businessName,ownerName:business.ownerName,businessNumber:normalizedBusinessNumber,taxStatus:business.taxStatus},
       range:{fromDate:input.fromDate,toDate:input.toDate},
