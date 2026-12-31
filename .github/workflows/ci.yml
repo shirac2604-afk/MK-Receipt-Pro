@@ -1,0 +1,67 @@
+name: PR checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/windows
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/windows/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Audit runtime and build dependencies
+        run: npm audit --audit-level=high
+      - run: node scripts/test-builder-tar-compatibility.mjs
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:receipt-core-smoke
+      - run: npm run test:pdf-smoke
+      - run: npm run test:backups-smoke
+      - run: npm run check:upgrade-identity
+      - run: npm run check:windows-signing-contract
+      - run: npm run build
+      - name: Build unsigned NSIS installer (CI only; never publish)
+        run: npx --no-install electron-builder --win nsis --x64 --publish never
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/android/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Enforce existing reviewed Android audit policy
+        run: node scripts/verify-npm-audit-policy.mjs
+      - run: npm run check
+      - run: npm run release:check
+      - run: npm run test:web
+      - run: node --experimental-strip-types --test scripts/test-native-receipt-marker.mjs

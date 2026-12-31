@@ -21,6 +21,9 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
       - name: Verify fully local isolated test mode
         shell: pwsh
         run: |
@@ -30,7 +33,7 @@ jobs:
           Select-String -Path apps/desktop/electron/ipc/lessonHandlers.ts -Pattern 'receipt:null' -Quiet | ForEach-Object { if (-not $_) { throw 'Receipt isolation missing' } }
           if (Select-String -Path apps/desktop/electron/main/SupabaseCloudService.ts -Pattern 'student-test@mkreceipt.local' -Quiet) { throw 'Test credentials must not be embedded' }
       - name: Install dependencies
-        run: npm install --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: TypeScript
         run: npm run typecheck
       - name: Group lesson UI contract
@@ -40,7 +43,7 @@ jobs:
       - name: Build renderer and Electron
         run: npm run build
       - name: Build portable directory
-        run: npx electron-builder --win dir --x64
+        run: npx --no-install electron-builder --win dir --x64 --publish never
       - name: Zip portable test build
         shell: pwsh
         run: |
