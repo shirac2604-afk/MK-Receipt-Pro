@@ -248,10 +248,16 @@ export class DatabaseService {
   }
   private mapBackup(row:any):BackupRecord{return{id:row.id,backupType:row.backup_type,filePath:row.file_path,fileHash:row.file_hash,fileSize:row.file_size,receiptCount:row.receipt_count,highestReceiptNumber:row.highest_receipt_number,status:row.status,createdAt:row.created_at,verifiedAt:row.verified_at};}
 
-  async issueReceipt(input: IssueReceiptInput, cloudReceiptNumber?:number): Promise<IssueReceiptResult> {
+  async issueReceipt(input: IssueReceiptInput, cloudReceiptNumber?:number, cloudIdentity?:{id:string;issuedAt:string}): Promise<IssueReceiptResult> {
     if(!this.issueReceiptService || !this.pdfService) throw new Error("Database service is not initialized");
-    const issued=this.issueReceiptService.execute(input,cloudReceiptNumber);
-    try { const model=this.requireReceipts().getPdfModel(issued.receipt.id); const pdf=await this.pdfService.createOriginal(model); this.requireReceipts().attachOriginalPdf(issued.receipt.id,pdf); const latest=this.requireReceipts().latest(); if(!latest) throw new Error("RECEIPT_NOT_FOUND"); this.tryAutomaticBackup(); return { receipt:latest,nextReceiptNumber:issued.nextReceiptNumber,pdfCreated:true,pdfPath:pdf.path }; }
+    const issued=this.issueReceiptService.execute(input,cloudReceiptNumber,cloudIdentity);
+    if(cloudIdentity&&issued.receipt.originalPdfPath){
+      // Original PDF is immutable. Never silently overwrite the local copy.
+      const saved=this.getReceiptPdfPath(issued.receipt.id,"original");
+      const existing=saved&&fs.existsSync(saved)?saved:null;
+      return {...issued,pdfCreated:Boolean(existing),pdfPath:existing,...(!existing?{warningCode:"PDF_NOT_FOUND"}:{})};
+    }
+    try { const model=this.requireReceipts().getPdfModel(issued.receipt.id); const pdf=await this.pdfService.createOriginal(model); this.requireReceipts().attachOriginalPdf(issued.receipt.id,pdf); const latest=this.requireReceipts().findById(issued.receipt.id); if(!latest) throw new Error("RECEIPT_NOT_FOUND"); this.tryAutomaticBackup(); return { receipt:latest,nextReceiptNumber:issued.nextReceiptNumber,pdfCreated:true,pdfPath:pdf.path }; }
     catch(error){ return { receipt:issued.receipt,nextReceiptNumber:issued.nextReceiptNumber,pdfCreated:false,pdfPath:null,warningCode:error instanceof Error?error.message:"PDF_WRITE_FAILED" }; }
   }
   close(): void { this.connection?.close(); this.connection=null; this.settingsRepository=null; this.receiptRepository=null; this.issueReceiptService=null; this.pdfService=null; this.settingsService=null; this.reportService=null; this.backupService=null; this.healthService=null; this.diagnosticService=null; this.qaService=null; }

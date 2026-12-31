@@ -34,7 +34,12 @@ export function parseIssueReceiptInput(value: unknown): IssueReceiptInput {
   const referenceNumber = optionalText(value.referenceNumber, 100);
   const customerId = optionalText(value.customerId, 100);
 
+  const nativeRequest=value.nativeRequest;
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if(nativeRequest!==undefined&&(!isObject(nativeRequest)||!["requestId","businessId","deviceId"].every(key=>typeof nativeRequest[key]==="string"&&uuid.test(nativeRequest[key] as string))))throw new Error("INVALID_INPUT");
+
   return {
+    ...(nativeRequest!==undefined?{nativeRequest:nativeRequest as {requestId:string;businessId:string;deviceId:string}}:{}),
     clientName,
     description,
     paymentDate,

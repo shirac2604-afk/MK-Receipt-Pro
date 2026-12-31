@@ -1,7 +1,7 @@
 import {supabase} from "../../lib/supabase";
 import type {PaymentMethod,Receipt} from "../../domain/types";
 import {getCloudDeviceId} from "./DeviceRepository";
-import {reserveReceiptNumber} from "./ReceiptNumberRepository";
+
 import {formatUnknownError} from "../../services/ErrorFormatter";
 
 function mapReceipt(row:any):Receipt{return {id:String(row.id),receiptNumber:Number(row.receipt_number),paymentDate:String(row.payment_date),issuedAt:String(row.issued_at),clientName:String(row.client_name),description:String(row.description),amountAgorot:Number(row.amount_agorot),paymentMethod:row.payment_method as PaymentMethod,status:row.status,clientPhone:row.client_phone??null,clientEmail:row.client_email??null,referenceNumber:row.reference_number??null,originalPdfPath:row.pdf_storage_key??null,cancellationPdfPath:row.cancellation_pdf_storage_key??null,cancelledAt:row.cancelled_at??null,cancellationReason:row.cancellation_reason??null};}
@@ -11,21 +11,15 @@ export interface IssueCloudReceiptInput{customerId?:string|null;clientName:strin
 export class ReceiptRepository{
  constructor(private businessId:string){}
  async list():Promise<Receipt[]>{const {data,error}=await supabase.from("receipts").select("*").eq("business_id",this.businessId).order("receipt_number",{ascending:false});if(error)throw error;return (data??[]).map(mapReceipt);}
- async issue(input:IssueCloudReceiptInput):Promise<Receipt>{
+ async issue(input:IssueCloudReceiptInput,requestId:string,expectedDeviceId:string):Promise<Receipt>{
   const deviceId=await getCloudDeviceId();
   if(!deviceId)throw new Error("שלב רישום מכשיר: DEVICE_NOT_REGISTERED");
 
-  let reservation;
-  try{
-    reservation=await reserveReceiptNumber(this.businessId);
-  }catch(error){
-    throw new Error(`שלב הקצאת מספר קבלה נכשל\n${formatUnknownError(error)}`);
-  }
-
-  const {data,error}=await supabase.rpc("issue_receipt_from_reservation",{
+  if(deviceId!==expectedDeviceId)throw new Error("RECEIPT_PENDING_DEVICE_CHANGED");
+  const {data,error}=await supabase.rpc("issue_native_receipt",{
     p_business_id:this.businessId,
     p_device_id:deviceId,
-    p_reservation_id:reservation.reservationId,
+    p_request_id:requestId,
     p_payment_date:input.paymentDate,
     p_customer_id:input.customerId||null,
     p_client_name:input.clientName.trim(),

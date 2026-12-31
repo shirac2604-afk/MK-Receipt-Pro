@@ -412,25 +412,26 @@ export class SupabaseCloudService {
     return String(data.id);
   }
 
-  async issueReceipt(input:CloudReceiptIssueInput):Promise<CloudReceiptIssueResult>{
+  async issueReceipt(input:CloudReceiptIssueInput,request:{requestId:string;businessId:string;deviceId:string}):Promise<CloudReceiptIssueResult>{
     await this.assertCurrentDeviceActive();
     const current=this.status;
-    if(!current.connected||!current.businessId||!current.deviceId)throw new Error("CLOUD_CONNECTION_REQUIRED_FOR_RECEIPT");
-    const customerId=await this.ensureCustomerForReceipt(input);
-    const {data:reserved,error:reserveError}=await this.client.rpc("reserve_receipt_number",{p_business_id:current.businessId,p_device_id:current.deviceId,p_ttl_minutes:15});
-    if(reserveError)throw new Error(`CLOUD_RECEIPT_RESERVE_FAILED:${reserveError.message}`);
-    const reservation=Array.isArray(reserved)?reserved[0]:reserved;
-    if(!reservation?.reservation_id||!reservation?.receipt_number)throw new Error("CLOUD_RECEIPT_RESERVE_EMPTY");
-    const {data:issued,error:issueError}=await this.client.rpc("issue_receipt_from_reservation",{
-      p_business_id:current.businessId,p_device_id:current.deviceId,p_reservation_id:String(reservation.reservation_id),p_payment_date:input.paymentDate,p_customer_id:customerId,
+    if(!current.connected||current.businessId!==request.businessId||current.deviceId!==request.deviceId)throw new Error("RECEIPT_PENDING_SCOPE_CHANGED");
+    // Avoid repeating customer mutations when a previous issue was committed.
+    // The atomic RPC still verifies UUID ownership/device before returning it.
+    const {data:existing,error:lookupError}=await this.client.from("receipts")
+      .select("customer_id").eq("business_id",request.businessId).eq("reservation_id",request.requestId).maybeSingle();
+    if(lookupError)throw new Error(`CLOUD_RECEIPT_LOOKUP_FAILED:${lookupError.message}`);
+    const customerId=existing?existing.customer_id:await this.ensureCustomerForReceipt(input);
+    if(this.status.businessId!==request.businessId||this.status.deviceId!==request.deviceId)throw new Error("RECEIPT_PENDING_SCOPE_CHANGED");
+    const {data:issued,error:issueError}=await this.client.rpc("issue_native_receipt",{
+      p_business_id:request.businessId,p_device_id:request.deviceId,p_request_id:request.requestId,p_payment_date:input.paymentDate,p_customer_id:customerId,
       p_client_name:input.clientName,p_client_phone:input.clientPhone??null,p_client_email:input.clientEmail??null,p_description:input.description,p_amount_agorot:input.amountAgorot,
       p_payment_method:input.paymentMethod,p_reference_number:input.referenceNumber??null
     });
     if(issueError)throw new Error(`CLOUD_RECEIPT_ISSUE_FAILED:${issueError.message}`);
     const row=Array.isArray(issued)?issued[0]:issued;
-    if(!row?.id||!row?.receipt_number)throw new Error("CLOUD_RECEIPT_ISSUE_EMPTY");
-    await this.refresh();
-    return {id:String(row.id),receiptNumber:Number(row.receipt_number),issuedAt:row.issued_at?String(row.issued_at):null,status:String(row.status??"active"),reservationId:String(reservation.reservation_id)};
+    if(!row?.id||!row?.receipt_number||!row?.issued_at)throw new Error("CLOUD_RECEIPT_ISSUE_EMPTY");
+    return {id:String(row.id),receiptNumber:Number(row.receipt_number),issuedAt:String(row.issued_at),status:String(row.status),reservationId:request.requestId};
   }
 
   async uploadReceiptPdf(receiptId:string,receiptNumber:number,pdfPath:string):Promise<string>{

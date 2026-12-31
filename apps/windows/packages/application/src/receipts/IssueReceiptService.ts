@@ -16,10 +16,17 @@ export class IssueReceiptService {
     private readonly hashes = new ReceiptHashService(),
   ) {}
 
-  execute(rawInput: IssueReceiptInput, cloudReceiptNumber?:number): IssueReceiptCoreResult {
+  execute(rawInput: IssueReceiptInput, cloudReceiptNumber?:number, cloudIdentity?:{id:string;issuedAt:string}): IssueReceiptCoreResult {
     const input = this.validation.validate(rawInput);
     const business = this.getBusinessSettings();
     return this.connection.transaction(() => {
+      if(cloudIdentity){
+        const existing=this.repository.findById(cloudIdentity.id);
+        if(existing){
+          if(existing.receiptNumber!==cloudReceiptNumber||existing.status!=="active")throw new Error("LOCAL_CLOUD_RECEIPT_MISMATCH");
+          return {receipt:existing,nextReceiptNumber:this.repository.status().nextReceiptNumber};
+        }
+      }
       const customerInput = {
         name: input.clientName,
         phone: input.clientPhone ?? null,
@@ -28,8 +35,8 @@ export class IssueReceiptService {
       };
       const customerId = this.repository.saveOrUpdateCustomer(customerInput);
       const receiptNumber = cloudReceiptNumber===undefined ? this.repository.allocateNextNumber() : this.repository.adoptCloudReceiptNumber(cloudReceiptNumber);
-      const issuedAt = new Date().toISOString();
-      const id = randomUUID();
+      const issuedAt = cloudIdentity?.issuedAt??new Date().toISOString();
+      const id = cloudIdentity?.id??randomUUID();
       const snapshot = this.snapshots.create({...input,customerId}, business);
       const contentHash = this.hashes.create([
         String(receiptNumber), issuedAt, snapshot.businessJson, snapshot.clientJson, snapshot.receiptJson, "active",
@@ -43,7 +50,7 @@ export class IssueReceiptService {
         businessSnapshotJson: snapshot.businessJson, clientSnapshotJson: snapshot.clientJson,
         receiptSnapshotJson: snapshot.receiptJson, contentHash,
       });
-      const receipt = this.repository.latest();
+      const receipt = this.repository.findById(id);
       if (!receipt || receipt.receiptNumber !== receiptNumber) throw new Error("RECEIPT_INSERT_VERIFICATION_FAILED");
       const status = this.repository.status();
       return { receipt, nextReceiptNumber: status.nextReceiptNumber };
