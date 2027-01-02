@@ -16,17 +16,17 @@ const nav=read("src/navigation/AppNavigator.tsx");
 const pdfFlow=read("src/services/ReceiptDocumentWorkflow.ts");
 const pdfSvc=read("src/services/ReceiptPdfService.ts");
 
-const expo57=typeof pkg.dependencies.expo==="string"&&/^\^?57\./.test(pkg.dependencies.expo.replace(/^~/,""));
+const expo58=typeof pkg.dependencies.expo==="string"&&/^\^?58\./.test(pkg.dependencies.expo.replace(/^~/,""));
 const productionContext=
   /^\d+\.\d+\.\d+$/.test(pkg.version)&&
   pkg.version===app.expo.version&&
   app.expo.android?.versionCode>=13&&
-  expo57&&
-  pkg.dependencies["react-native"]==="0.86.3";
+  expo58&&
+  pkg.dependencies["react-native"]==="0.88.2";
 
 const checks=[
  [productionContext,"production release version/context"],
- [expo57&&pkg.dependencies["react-native"]==="0.86.3","Expo 57 React Native compatibility"],
+ [expo58&&pkg.dependencies["react-native"]==="0.88.2","Expo 58 React Native compatibility"],
  [app.expo.android?.package==="il.mkreceiptpro.android","stable Android package id"],
  [eas.build?.["production-apk"]?.android?.buildType==="apk","standalone APK profile"],
  [eas.build?.production?.android?.buildType==="app-bundle","Play Store AAB profile"],

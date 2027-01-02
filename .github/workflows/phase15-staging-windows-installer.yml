@@ -18,18 +18,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: "22.13.1"
+          node-version: "24"
       - name: Select Phase 15 Staging cloud configuration
         shell: pwsh
         run: |
           Copy-Item apps/desktop/electron/main/SupabaseCloudConfig.staging.ts apps/desktop/electron/main/SupabaseCloudConfig.ts -Force
           node scripts/verify-staging-release.mjs
       - name: Install dependencies
-        run: npm install --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: TypeScript
         run: npm run typecheck
       - name: Build internal Staging Windows installer
-        run: npm run release:production:win
+        run: npm run release:test:win
       - name: Verify installer and write SHA-256
         shell: pwsh
         run: |

@@ -15,7 +15,7 @@ const checks=[
  [panel.includes('מצב בדיקה בלבד')&&panel.includes('אין WhatsApp, SMS או שליחה חיצונית'),"explicit simulation mode UI"],
  [panel.includes('היסטוריית תזכורות')&&panel.includes('נסה שוב'),"history and retry UI"],
  [hub.includes('ReminderSimulationPanel')&&hub.includes('students={students}'),"reminder panel wired to student hub"],
- [/^~57\.0\.\d+$/.test(pkg.dependencies?.['expo-notifications']??''),"Expo Notifications SDK 57 dependency"],
+ [/^~58\.1\.\d+$/.test(pkg.dependencies?.['expo-notifications']??''),"Expo Notifications SDK 58 dependency"],
  [app.expo.plugins.some(x=>Array.isArray(x)&&x[0]==='expo-notifications'),"Expo Notifications config plugin"],
  [notifications.includes('scheduleNotificationAsync')&&notifications.includes('cancelScheduledNotificationAsync'),"local notification schedule and cancel paths"],
  [notifications.includes('requestPermissionsAsync')&&notifications.includes('setNotificationChannelAsync'),"notification permission and Android channel"],

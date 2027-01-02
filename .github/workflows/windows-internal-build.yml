@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: "22.13.1"
+          node-version: "24"
       - name: Select guarded production cloud configuration
         shell: pwsh
         run: |
@@ -30,7 +30,7 @@ jobs:
           if (-not (Select-String -Path apps/desktop/electron/main/SupabaseCloudConfig.ts -Pattern 'REMINDER_AUTO_DISPATCH_ENABLED=false' -Quiet)) { throw "Automatic reminder delivery must remain disabled" }
           if (-not (Select-String -Path apps/desktop/electron/main/SupabaseCloudConfig.ts -Pattern 'noimclnzzuxcszdotmby.supabase.co' -Quiet)) { throw "Production cloud is missing" }
       - name: Install dependencies
-        run: npm install --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Inject Google Drive Desktop OAuth credential
         shell: pwsh
         env:
@@ -52,7 +52,7 @@ jobs:
       - name: Student production safety contract
         run: node scripts/verify-student-production-release.mjs
       - name: Build internal Windows installer
-        run: npm run release:production:win
+        run: npm run release:test:win
       - name: Verify installer and write SHA-256
         shell: pwsh
         run: |

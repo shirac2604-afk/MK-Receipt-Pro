@@ -111,7 +111,8 @@
     "check:final-parity": "node scripts/verify-final-parity-cloud35.mjs",
     "check:final-parity-fix": "node scripts/verify-final-parity-fix-351.mjs",
     "check:production-hardening": "node scripts/verify-production-hardening-v36.mjs",
-    "release:production:win": "npm run check:upgrade-identity && npm run check:device-revocation-integrity && npm run check:cloud-session-hardening && npm run check:password-change && npm run check:password-recovery && npm run check:production-hardening && npm run check:sidebar-ui && npm run check:security-input && npm run check:customer-create && npm run check:intrusion-hardening && npm run check:device-management && npm run check:google-drive-connection && npm run check:file-capability-hardening && npm run check:windows-signing-contract && npm run check:renderer-privacy-defaults && npm run test:backups-smoke && npm run test:pin-rate-limit-smoke && npm run build && electron-builder --win nsis --x64",
+    "release:production:win": "npm run check:upgrade-identity && npm run check:device-revocation-integrity && npm run check:cloud-session-hardening && npm run check:password-change && npm run check:password-recovery && npm run check:production-hardening && npm run check:sidebar-ui && npm run check:security-input && npm run check:customer-create && npm run check:intrusion-hardening && npm run check:device-management && npm run check:google-drive-connection && npm run check:file-capability-hardening && npm run check:windows-signing-contract && npm run check:renderer-privacy-defaults && npm run test:backups-smoke && npm run test:pin-rate-limit-smoke && npm run build && electron-builder --win nsis --x64 --config.forceCodeSigning=true --publish never",
+    "release:test:win": "npm run check:upgrade-identity && npm run check:device-revocation-integrity && npm run check:cloud-session-hardening && npm run check:password-change && npm run check:password-recovery && npm run check:production-hardening && npm run check:sidebar-ui && npm run check:security-input && npm run check:customer-create && npm run check:intrusion-hardening && npm run check:device-management && npm run check:google-drive-connection && npm run check:file-capability-hardening && npm run check:windows-signing-contract && npm run check:renderer-privacy-defaults && npm run test:backups-smoke && npm run test:pin-rate-limit-smoke && npm run build && electron-builder --win nsis --x64 --publish never",
     "check:upgrade-identity": "node scripts/verify-upgrade-identity.mjs",
     "check:device-revocation-integrity": "node scripts/verify-device-revocation-integrity.mjs",
     "check:cloud-session-hardening": "node scripts/verify-cloud-session-hardening.mjs",
@@ -133,18 +134,18 @@
     "@supabase/supabase-js": "^2.57.4"
   },
   "devDependencies": {
-    "@types/node": "22.15.30",
+    "@types/node": "24.19.5",
     "@types/react": "19.1.8",
     "@types/react-dom": "19.1.6",
-    "@vitejs/plugin-react": "4.5.2",
+    "@vitejs/plugin-react": "6.4.0",
     "concurrently": "9.2.0",
     "cross-env": "7.0.3",
-    "electron": "36.4.0",
-    "electron-builder": "26.0.12",
-    "rimraf": "6.0.1",
-    "typescript": "5.8.3",
-    "vite": "6.3.5",
-    "vitest": "3.2.4",
+    "electron": "45.8.3",
+    "electron-builder": "26.18.1",
+    "rimraf": "6.1.7",
+    "typescript": "6.0.3",
+    "vite": "8.4.6",
+    "vitest": "4.1.12",
     "wait-on": "8.0.3"
   },
   "build": {
@@ -215,7 +216,15 @@
     }
   },
   "engines": {
-    "node": ">=22.14.0",
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0",
     "npm": ">=10"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "tar": "8.2.3"
+    },
+    "@electron/rebuild": {
+      "node-gyp": "13.2.0"
+    }
   }
 }

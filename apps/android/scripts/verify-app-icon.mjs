@@ -1,8 +1,8 @@
 import fs from "node:fs";
 const app=JSON.parse(fs.readFileSync("app.json","utf8"));
 const pkg=JSON.parse(fs.readFileSync("package.json","utf8"));
-const expo57=typeof pkg.dependencies?.expo==="string"&&/^\^?57\./.test(pkg.dependencies.expo.replace(/^~/,""));
-const production=/^\d+\.\d+\.\d+$/.test(pkg.version)&&pkg.version===app.expo?.version&&expo57&&pkg.dependencies?.["react-native"]==="0.86.3";
+const expo58=typeof pkg.dependencies?.expo==="string"&&/^\^?58\./.test(pkg.dependencies.expo.replace(/^~/,""));
+const production=/^\d+\.\d+\.\d+$/.test(pkg.version)&&pkg.version===app.expo?.version&&expo58&&pkg.dependencies?.["react-native"]==="0.88.2";
 const checks=[
  [production,"Android release version/context"],
  [app.expo.icon==="./assets/app-icon.png","standard app icon configured"],
